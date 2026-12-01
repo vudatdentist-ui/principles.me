@@ -23,6 +23,7 @@ export function libraryConfig(env: Env = process.env) {
 }
 
 const titleSchema = z.string().trim().min(1).max(512);
+const displayTitle = (title: string) => title.replace(/\s+[—–-]\s+Prebuilt RAG$/iu, "");
 const catalogSchema = z.object({
   workspace: z
     .array(
@@ -54,7 +55,7 @@ function documentTitle(metadata: unknown, filename?: string) {
     }
   }
   const title = z.object({ title: titleSchema }).safeParse(parsed);
-  return title.success ? title.data.title : filename?.split(/[\\/]/).pop();
+  return title.success ? displayTitle(title.data.title) : filename?.split(/[\\/]/).pop();
 }
 
 export class SharedLibrary {
@@ -113,7 +114,7 @@ export class SharedLibrary {
       references.push({
         key: "R" + (references.length + 1),
         text: text.slice(0, 3200),
-        title: title.data,
+        title: displayTitle(title.data),
         provider: "anythingllm",
         sourceType: "shared_library",
         retrievedAt,

@@ -15,8 +15,10 @@ import { closeDatabaseForTests } from "../../lib/db/client";
 
 test("a shared book passage can start a private case without sharing it with another reader", async () => {
   const requests: string[] = [];
-  const book = { title: "Fixture Book" };
+  const title = "Fixture Book";
+  const book = { title: `${title} — Prebuilt RAG` };
   const text = "Record the assumption before the decision.";
+  let syntheses = 0;
   const service = createServer(async (request, response) => {
     requests.push(request.method + " " + request.url);
     const isModel = request.url === "/v1/responses";
@@ -31,7 +33,11 @@ test("a shared book passage can start a private case without sharing it with ano
       const body = JSON.parse(Buffer.concat(chunks).toString());
       const result = String(body.instructions).includes("Plan three")
         ? { queries: ["decision journal", "decision exceptions", "assumptions and deadlines"] }
-        : { summary: "Record the assumptions first.", points: [{ title: "Plan", text, sources: ["R1"] }], limits: "" };
+        : {
+            summary: "Hãy ghi lại giả định trước khi quyết định.",
+            points: [{ title: "Ghi lại giả định", text: "Việc này giúp bạn đối chiếu với kết quả sau đó.", sources: ["R1"] }],
+            limits: ++syntheses === 1 ? "R1 chỉ bàn về giả định." : "",
+          };
       response.end(JSON.stringify({ model: "fixture-gpt", output: [
         { type: "message", content: [{ type: "output_text", text: JSON.stringify(result) }] },
       ] }));
@@ -80,18 +86,20 @@ test("a shared book passage can start a private case without sharing it with ano
     }
     assert.equal((await catalog(req("/api/library", ""))).status, 401);
     assert.deepEqual(await (await catalog(req("/api/library", peer))).json(), {
-      books: [book.title],
+      books: [title],
     });
     assert.equal(retiredUpload().status, 410);
     const hit = await search(req("/api/library", owner, { query: "decision" }));
     assert.equal(hit.status, 200);
     const { answer, references, model } = await hit.json();
-    assert.match(answer.summary, /assumptions/);
+    assert.match(answer.summary, /giả định/);
+    assert.equal(answer.limits, "");
+    assert.deepEqual(answer.points[0].sources, [references[0].key]);
     assert.equal(model, "fixture-gpt");
     assert.equal(references[0].snippet, text);
-    assert.equal(references[0].title, book.title);
+    assert.equal(references[0].title, title);
     assert.equal(requests.filter((item) => item === "POST /api/v1/workspace/books/vector-search").length, 4);
-    assert.equal(requests.filter((item) => item === "POST /v1/responses").length, 2);
+    assert.equal(requests.filter((item) => item === "POST /v1/responses").length, 3);
     const usedRequests = requests.length;
     const id = randomUUID();
     const note = await writePractice(
