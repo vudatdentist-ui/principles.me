@@ -42,6 +42,24 @@ try {
   }
   console.log("AUTH_BOUNDARY_SMOKE=1");
 
+  if (process.env.PMAIL_SSO_SECRET) {
+    const options = { redirect: "manual", signal: controller.signal };
+    const start = await fetch(`${baseUrl}/api/auth/pmail/start`, options);
+    const authorization = new URL(start.headers.get("location") ?? "/", baseUrl);
+    const flowCookie = start.headers.get("set-cookie") ?? "";
+    if (start.status !== 303 || authorization.origin !== "https://mail.principles.me"
+        || authorization.pathname !== "/principles/authorize" || !flowCookie.startsWith("__Host-principles-pmail=")
+        || !flowCookie.includes("HttpOnly; Secure")) {
+      throw new Error("Pmail sign-in smoke did not issue a secure authorization flow.");
+    }
+    const rejected = await fetch(`${baseUrl}/api/auth/pmail/callback?code=invalid&state=invalid`, options);
+    if (rejected.status !== 303 || rejected.headers.get("location") !== "/?pmail=failed"
+        || (rejected.headers.get("set-cookie") ?? "").includes("principles_session=")) {
+      throw new Error("Pmail callback smoke did not reject an unsolicited code.");
+    }
+    console.log("PMAIL_SSO_BOUNDARY_SMOKE=1");
+  }
+
   const email = process.env.SMOKE_EMAIL?.trim();
   const password = process.env.SMOKE_PASSWORD;
   if (!email || !password) {

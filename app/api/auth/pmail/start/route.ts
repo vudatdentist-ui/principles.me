@@ -1,6 +1,8 @@
+import { connection } from "next/server";
 import { beginPmailFlow, pmailSecret } from "@/features/auth/pmail";
 
-export function GET(): Response {
+export async function GET(): Promise<Response> {
+  await connection();
   if (!pmailSecret()) return new Response(null, { status: 404 });
   const { url, cookie } = beginPmailFlow();
   return new Response(null, {

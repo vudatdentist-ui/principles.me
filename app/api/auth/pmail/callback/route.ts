@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { clearPmailFlow, exchangePmailCode, pmailSecret, pmailVerifier } from "@/features/auth/pmail";
 import { createPmailSession } from "@/features/auth/repository";
 import { optionalSession, PMAIL_SESSION_SECONDS, sessionCookie } from "@/features/auth/session";
@@ -10,6 +11,7 @@ function finish(path: string, session?: string): Response {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  await connection();
   const secret = pmailSecret();
   if (!secret) return new Response(null, { status: 404 });
   const values = new URL(request.url).searchParams;
