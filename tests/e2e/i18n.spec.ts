@@ -78,7 +78,7 @@ test("authenticated core surfaces default to Vietnamese", async ({ page }, testI
   for (const label of ["Thư viện", "Phản tư", "Nguyên tắc của tôi", "Phòng tập"]) {
     await expect(primary.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
-  await page.getByRole("link", { name: "Tôi", exact: true }).click();
+  await page.getByRole("link", { name: "Tôi", exact: true }).press("Enter");
   await expect(page.getByRole("link", { name: "Tổ chức", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Thư viện", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Học hỏi", exact: true })).toBeVisible();
@@ -96,12 +96,12 @@ test("authenticated core surfaces default to Vietnamese", async ({ page }, testI
     page.getByRole("heading", { name: "Thư viện", exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Học hỏi", exact: true }).click();
+  await page.getByRole("link", { name: "Học hỏi", exact: true }).press("Enter");
   await expect(
     page.getByRole("heading", { name: "Học hỏi" }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Tổ chức", exact: true }).click();
+  await page.getByRole("link", { name: "Tổ chức", exact: true }).press("Enter");
   await expect(
     page.getByRole("heading", { name: "Tổ chức" }),
   ).toBeVisible();
