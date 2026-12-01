@@ -5,7 +5,6 @@ import {
 } from "@/features/auth/origin";
 import { optionalSession } from "@/features/auth/session";
 import { answerFromLibrary } from "@/features/evidence/library-answer";
-import { canImportBooks } from "@/features/evidence/library-import";
 import { sharedLibrary } from "@/features/evidence/providers/anythingllm-library";
 import { db } from "@/lib/db/client";
 import {
@@ -27,7 +26,7 @@ export async function GET(request: Request) {
   try {
     const library = sharedLibrary();
     if (!library) return json({ error: "disabled" }, 503);
-    return json({ books: await library.books(request.signal), canImport: canImportBooks(session.user.email) });
+    return json({ books: await library.books(request.signal) });
   } catch {
     return json({ error: "unavailable" }, 503);
   }

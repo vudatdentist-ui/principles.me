@@ -65,27 +65,3 @@ test("library search interleaves perspectives, deduplicates passages and limits 
   ]);
   assert.deepEqual(sources[0].positions, ["25"]);
 });
-
-test("import sends a book to the configured origin and checks that its index entry exists", async () => {
-  const location = "custom-documents/decisions.txt-f4.json";
-  let indexed = false;
-  const provider = new SharedLibrary(config, async (input, options) => {
-    const url = String(input);
-    if (url === "https://books.example/api/v1/document/upload") {
-      assert.ok(options?.body instanceof FormData);
-      assert.equal(options.body.get("file") instanceof File, true);
-      return Response.json({ success: true, documents: [{ location }] });
-    }
-    if (url === config.endpoint + "/update-embeddings") {
-      assert.deepEqual(JSON.parse(String(options?.body)), { adds: [location], deletes: [] });
-      indexed = true;
-      return Response.json({});
-    }
-    assert.equal(url, config.endpoint);
-    return Response.json({ workspace: [{ slug: config.slug, documents: indexed
-      ? [{ metadata: { title: "Decisions" }, docpath: location }]
-      : [] }] });
-  });
-  await provider.index(await provider.upload(new File(["Sample"], "decisions.txt"), "decisions.txt"));
-  assert.deepEqual(await provider.books(), ["Decisions"]);
-});

@@ -94,40 +94,6 @@ export class SharedLibrary {
     return [...new Set(titles)].sort((a, b) => a.localeCompare(b, "vi"));
   }
 
-  async upload(file: File, filename: string) {
-    const body = new FormData();
-    body.set("file", file, filename);
-    const url = new URL("/api/v1/document/upload", this.config.endpoint);
-    const response = await this.transport(url, {
-      method: "POST", body, redirect: "error", cache: "no-store",
-      headers: { Authorization: "Bearer " + this.config.key },
-      signal: AbortSignal.timeout(90_000),
-    });
-    if (!response.ok) throw new Error("Book upload failed");
-    const { documents } = z.object({
-      success: z.literal(true),
-      documents: z.array(z.object({ location: z.string().max(512).regex(/^[\p{L}\p{N} _./()-]+\.json$/u).refine(
-        (path) => path.split("/").every((part) => part && part !== "." && part !== ".."),
-      ) })).min(1).max(50),
-    }).parse(await response.json());
-    return documents.map((document) => document.location);
-  }
-
-  async index(locations: string[]) {
-    const existing = new Set((await this.workspace()).documents.map((doc) => doc.docpath));
-    const adds = locations.filter((location) => !existing.has(location));
-    if (!adds.length) return;
-    const response = await this.transport(this.config.endpoint + "/update-embeddings", {
-      method: "POST", redirect: "error", cache: "no-store",
-      headers: { Authorization: "Bearer " + this.config.key, "Content-Type": "application/json" },
-      body: JSON.stringify({ adds, deletes: [] }),
-      signal: AbortSignal.timeout(120_000),
-    });
-    if (!response.ok) throw new Error("Book indexing failed");
-    const after = new Set((await this.workspace()).documents.map((doc) => doc.docpath));
-    if (!locations.every((location) => after.has(location))) throw new Error("Book indexing was incomplete");
-  }
-
   async search(
     query: string,
     signal?: AbortSignal,

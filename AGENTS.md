@@ -2,6 +2,8 @@
 
 This file is a map, not a specification. Keep it short. Follow the current source-of-truth documents below instead of reconstructing product direction from old commits or historical phase documents.
 
+Shared Library ingestion belongs to `vudatdentist-ui/PrinciplesRAG`. Build document chunks and embeddings off the VPS, upload the precomputed release to Drive and verify the import into the existing AnythingLLM workspace. The Principles.me app only reads the catalog and searches that workspace.
+
 ## CURRENT SOURCE OF TRUTH
 
 Read in this order for material work:

@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { GET as catalog, POST as search } from "../../app/api/library/route";
+import { POST as retiredUpload } from "../../app/api/library/import/route";
 import {
   GET as readPractice,
   POST as writePractice,
@@ -80,8 +81,8 @@ test("a shared book passage can start a private case without sharing it with ano
     assert.equal((await catalog(req("/api/library", ""))).status, 401);
     assert.deepEqual(await (await catalog(req("/api/library", peer))).json(), {
       books: [book.title],
-      canImport: false,
     });
+    assert.equal(retiredUpload().status, 410);
     const hit = await search(req("/api/library", owner, { query: "decision" }));
     assert.equal(hit.status, 200);
     const { answer, references, model } = await hit.json();

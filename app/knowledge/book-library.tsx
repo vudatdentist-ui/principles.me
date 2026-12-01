@@ -6,7 +6,7 @@ import { useI18n } from "@/features/i18n/locale";
 import type { LibraryResponse } from "@/features/evidence/library-answer";
 import styles from "@/features/practice/studio.module.css";
 
-type Catalog = { books: string[]; canImport: boolean };
+type Catalog = { books: string[] };
 
 function sourceLabel(source: LibraryResponse["references"][number], locale: "vi" | "en") {
   if (source.sourceType === "research_abstract") return locale === "vi" ? "Tóm tắt nghiên cứu" : "Research abstract";
@@ -32,8 +32,6 @@ export function BookLibrary() {
   const externalSearch = result?.externalSearch;
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importStatus, setImportStatus] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     catalog(controller.signal).then(setBooks).catch(() => {
@@ -58,31 +56,6 @@ export function BookLibrary() {
       setFailed(true);
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function uploadBooks(files: File[]) {
-    setImporting(true);
-    let indexed = 0;
-    const incomplete: string[] = [];
-    try {
-      for (const file of files) {
-        setImportStatus(say("Đang lập chỉ mục ", "Indexing ") + file.name);
-        const upload = new FormData();
-        upload.set("book", file);
-        try {
-          const response = await fetch("/api/library/import", { method: "POST", body: upload });
-          if (!response.ok) throw new Error();
-          indexed += 1;
-        } catch {
-          incomplete.push(file.name);
-        }
-      }
-      await catalog().then(setBooks).catch(() => setCatalogError(true));
-      setImportStatus(say(`Đã lập chỉ mục ${indexed}/${files.length} tệp.`, `${indexed}/${files.length} files indexed.`) +
-        (incomplete.length ? " " + say("Có thể thử lại với ", "You can retry ") + incomplete.join(", ") : ""));
-    } finally {
-      setImporting(false);
     }
   }
 
@@ -141,17 +114,6 @@ export function BookLibrary() {
       </section>}
       <section>
         <h2>{say("Sách trong thư viện", "Library books")}</h2>
-        {books?.canImport && <form onSubmit={(event) => {
-          event.preventDefault();
-          const input = event.currentTarget.elements.namedItem("book");
-          if (input instanceof HTMLInputElement && input.files?.length && !importing) void uploadBooks(Array.from(input.files));
-        }}>
-          <label htmlFor="book-import">{say("Nhập sách vào kho chung", "Import into the shared library")}</label>
-          <input id="book-import" aria-describedby="import-format" name="book" type="file" accept=".pdf,.txt,.md" multiple required disabled={importing} />
-          <p id="import-format">{say("PDF, TXT hoặc Markdown. Tối đa 20 MB mỗi tệp.", "PDF, TXT or Markdown. Up to 20 MB per file.")}</p>
-          <button type="submit" disabled={importing}>{say("Nhập và lập chỉ mục", "Import and index")}</button>
-          <p role="status">{importStatus}</p>
-        </form>}
         {catalogError ? <p role="status">{say("Chưa tải được danh mục sách.", "Book catalog unavailable.")}</p> :
           books ? <ul>{books.books.map((book) => <li key={book}>{book}</li>)}</ul> : <p>{say("Đang tải…", "Loading…")}</p>}
       </section>
