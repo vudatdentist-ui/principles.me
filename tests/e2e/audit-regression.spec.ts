@@ -31,7 +31,7 @@ async function goal(page: Page, desiredState: string) {
   expect(response.status()).toBe(201);
 }
 
-test("optional-verification signup enters practice without a manual reload", async ({
+test("optional-verification signup opens the library without a manual reload", async ({
   page,
 }) => {
   await page.goto("/");
@@ -40,7 +40,7 @@ test("optional-verification signup enters practice without a manual reload", asy
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Create account" }).last().click();
   await expect(
-    page.getByRole("link", { name: "Practice", exact: true }),
+    page.getByRole("heading", { name: "Library", exact: true }),
   ).toBeVisible();
 });
 
@@ -159,27 +159,30 @@ test("Learning exposes every active Principle, including the fourth record", asy
   }
 });
 
-test("all product surfaces retain readable bounds at mobile and desktop widths", async ({
-  page,
-}, testInfo) => {
-  await account(page);
-  test.setTimeout(90_000);
-  const hydrationErrors: string[] = [];
-  page.on("pageerror", (error) => hydrationErrors.push(error.message));
-  page.on("console", (message) => {
-    if (
-      message.type() === "error" &&
-      /hydrat|server rendered|did not match/i.test(message.text())
-    )
-      hydrationErrors.push(message.text());
-  });
-  for (const width of [320, 390, 768, 1440, 1920, 2560]) {
+for (const width of [320, 390, 768, 1440, 1920, 2560]) {
+  test(`all product surfaces retain readable bounds at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await account(page);
+    test.setTimeout(90_000);
+    const hydrationErrors: string[] = [];
+    page.on("pageerror", (error) => hydrationErrors.push(error.message));
+    page.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        /hydrat|server rendered|did not match/i.test(message.text())
+      )
+        hydrationErrors.push(message.text());
+    });
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
     for (const path of [
       "/",
       "/me",
-      "/team-practice",
+      "/practice",
+      "/practice?mode=pair",
       "/knowledge",
+      "/reflection",
+      "/principles",
       "/organization",
       "/learning",
       "/account",
@@ -203,8 +206,8 @@ test("all product surfaces retain readable bounds at mobile and desktop widths",
         contentType: "image/png",
       });
     }
-  }
-});
+  });
+}
 
 test("Principle search can be cleared and does not hide older records", async ({
   page,

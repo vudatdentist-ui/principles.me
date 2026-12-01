@@ -5,12 +5,13 @@ import { useRef, useState, type ReactNode } from "react";
 import { SectionLink } from "@/features/ui/section-link";
 import styles from "./app-shell.module.css";
 
-export type AppTab = "people" | "organization" | "knowledge" | "learning" | "practice" | "team-practice";
+export type AppTab = "people" | "organization" | "knowledge" | "learning" | "practice" | "reflection" | "principles";
 
 const tabs: Array<{ href: string; key: AppTab; label: string }> = [
-  { href: "/", key: "practice", label: "Practice" },
   { href: "/knowledge", key: "knowledge", label: "Library" },
-  { href: "/team-practice", key: "team-practice", label: "Team practice" },
+  { href: "/reflection", key: "reflection", label: "Journal" },
+  { href: "/principles", key: "principles", label: "My principles" },
+  { href: "/practice", key: "practice", label: "Practice" },
 ];
 
 const records: typeof tabs = [

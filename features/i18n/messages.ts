@@ -2,6 +2,10 @@ export const viMessages: Record<string, string> = {
   // Global shell and authentication
   Practice: "Phòng tập",
   Library: "Thư viện",
+  Journal: "Phản tư",
+  "My principles": "Nguyên tắc của tôi",
+  "Solo practice": "Tập một mình",
+  "Practice modes": "Chế độ tập",
   "Team practice": "Tập theo cặp",
   "Workspace records": "Hồ sơ",
   Language: "Ngôn ngữ",

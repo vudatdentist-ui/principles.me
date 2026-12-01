@@ -4,7 +4,8 @@ import {
   UntrustedOriginError,
 } from "@/features/auth/origin";
 import { optionalSession } from "@/features/auth/session";
-import { projectEvidenceForClient } from "@/features/evidence/client-reference";
+import { answerFromLibrary } from "@/features/evidence/library-answer";
+import { canImportBooks } from "@/features/evidence/library-import";
 import { sharedLibrary } from "@/features/evidence/providers/anythingllm-library";
 import {
   consumeRateLimit,
@@ -19,18 +20,22 @@ function json(data: unknown, status = 200) {
 }
 
 export async function GET(request: Request) {
-  if (!(await optionalSession(request)))
+  const session = await optionalSession(request);
+  if (!session)
     return json({ error: "unauthorized" }, 401);
   try {
     const library = sharedLibrary();
     if (!library) return json({ error: "disabled" }, 503);
-    return json({ books: await library.books(request.signal) });
+    return json({ books: await library.books(request.signal), canImport: canImportBooks(session.user.email) });
   } catch {
     return json({ error: "unavailable" }, 503);
   }
 }
 
-const search = z.object({ query: z.string().trim().min(1).max(1000) }).strict();
+const search = z.object({
+  query: z.string().trim().min(1).max(1000),
+  locale: z.enum(["vi", "en"]).default("vi"),
+}).strict();
 export async function POST(request: Request) {
   try {
     assertTrustedOrigin(request);
@@ -53,8 +58,7 @@ export async function POST(request: Request) {
   try {
     const library = sharedLibrary();
     if (!library) return json({ error: "disabled" }, 503);
-    const hits = await library.search(parsed.data.query, request.signal);
-    return json({ references: hits.map(projectEvidenceForClient) });
+    return json(await answerFromLibrary(library, parsed.data.query, parsed.data.locale, request.signal));
   } catch {
     return json({ error: "unavailable" }, 503);
   }

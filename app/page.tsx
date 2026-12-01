@@ -4,9 +4,9 @@ import { AuthScreen } from "@/features/auth/auth-screen";
 import { pmailSecret } from "@/features/auth/pmail";
 import { sessionContext, signupAvailable } from "@/features/auth/repository";
 import { SESSION_COOKIE } from "@/features/auth/session";
-import PracticeStudio from "@/features/practice/practice-studio";
 import { AppShell } from "@/features/shell/app-shell";
 import { RouteLoading } from "@/features/ui/route-loading";
+import { BookLibrary } from "./knowledge/book-library";
 
 type EntryProps = { searchParams: Promise<{ pmail?: string | string[] }> };
 
@@ -21,15 +21,9 @@ async function WorkspaceEntry({ searchParams }: EntryProps) {
       pmailStatus={pmail === "link" || pmail === "failed" ? pmail : undefined} />;
   }
 
-  return (
-    <AppShell
-      activeTab="practice"
-      email={session.user.email}
-      workspaceName={session.workspace.name}
-    >
-      <PracticeStudio />
-    </AppShell>
-  );
+  return <AppShell activeTab="knowledge" email={session.user.email} workspaceName={session.workspace.name}>
+    <BookLibrary />
+  </AppShell>;
 }
 
 export default function HomePage({ searchParams }: EntryProps) {

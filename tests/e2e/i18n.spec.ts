@@ -70,9 +70,14 @@ test("authenticated core surfaces default to Vietnamese", async ({ page }, testI
     data: { email, password: "correct-horse-battery-staple" },
   });
   expect(signup.status()).toBe(201);
+  await page.route("**/api/library", (route) => route.fulfill({ json: { books: [], canImport: false } }));
 
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+  const primary = page.getByRole("navigation", { name: "Điều hướng chính" });
+  for (const label of ["Thư viện", "Phản tư", "Nguyên tắc của tôi", "Phòng tập"]) {
+    await expect(primary.getByRole("link", { name: label, exact: true })).toBeVisible();
+  }
   await page.getByRole("link", { name: "Tôi", exact: true }).click();
   await expect(page.getByRole("link", { name: "Tổ chức", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Thư viện", exact: true })).toBeVisible();

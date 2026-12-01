@@ -79,3 +79,14 @@
   border-left: 3px solid var(--green);
   white-space: pre-wrap;
 }
+.preserve { white-space: pre-wrap; }
+.readable { font-size: 1.125rem; line-height: 1.65; white-space: pre-wrap; }
+.citations { display: flex; flex-wrap: wrap; gap: .4rem 1rem; padding: 0; list-style: none; }
+.subnav { display: flex; flex-wrap: wrap; gap: 1.4rem; padding: 1rem 0; }
+.subnav a[aria-current] { text-decoration: underline; text-underline-offset: .35em; }
+.practiceModes { max-width: 54rem; margin: auto; padding: 0 var(--gutter); }
+.page select { max-width: 100%; padding: .7rem; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: .75rem; }
+.page details { margin: 1rem 0; }
+.page summary { cursor: pointer; }
+.page time { color: var(--muted-ink); }
+.stack { display: grid; gap: .75rem; }

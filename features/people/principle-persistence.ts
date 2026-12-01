@@ -22,6 +22,7 @@ function mapPrincipleRow(row: Record<string, unknown>, evidenceIds: string[] = [
 }
 
 export async function persistManualPrinciple(input: {
+  originJournalEntryId?: string;
   rationale?: string | null;
   rule: string;
   trigger: string;
@@ -36,6 +37,7 @@ export async function persistManualPrinciple(input: {
         trigger,
         rule,
         rationale,
+        origin_journal_entry_id,
         lifecycle_state,
         acceptance_state
       ) VALUES (
@@ -44,6 +46,7 @@ export async function persistManualPrinciple(input: {
         ${input.trigger.trim()},
         ${input.rule.trim()},
         ${input.rationale?.trim() || null},
+        ${input.originJournalEntryId ?? null}::uuid,
         'testing',
         'accepted'
       )

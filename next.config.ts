@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   agentRules: false,
   cacheComponents: true,
   devIndicators: false,
+  async redirects() {
+    return [{ source: "/team-practice", destination: "/practice?mode=pair", permanent: false }];
+  },
   experimental: {
     cachedNavigations: true,
     inlineCss: true,

@@ -29,5 +29,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: "/:path*",
+  // Book uploads enforce their own limit before parsing multipart bodies.
+  matcher: "/((?!api/library/import(?:/|$)).*)",
 };

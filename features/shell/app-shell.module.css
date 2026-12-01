@@ -33,7 +33,7 @@
   .nav a { font-size: 13px; }
   .account { gap: 16px; }
 }
-@media (max-width: 370px) { .nav { justify-content: space-between; gap: 12px; } }
+@media (max-width: 370px) { .nav { flex-wrap: wrap; justify-content: space-between; gap: 0 12px; } }
 
 
 .languageSelect {

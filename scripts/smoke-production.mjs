@@ -81,6 +81,19 @@ try {
     throw new Error("Smoke sign in did not return a session cookie.");
   }
 
+  const catalog = await fetch(`${baseUrl}/api/library`, {
+    headers: { cookie }, cache: "no-store", signal: controller.signal,
+  });
+  if (!catalog.ok || !Array.isArray((await catalog.json()).books)) {
+    throw new Error("Could not read the shared library.");
+  }
+  for (const path of ["/knowledge", "/reflection", "/principles", "/practice", "/practice?mode=pair"]) {
+    const page = await fetch(baseUrl + path, { headers: { cookie }, signal: controller.signal, redirect: "error" });
+    if (!page.ok) throw new Error(`Workspace page ${path} returned ${page.status}.`);
+    await page.arrayBuffer();
+  }
+  console.log("WORKBENCH_PAGES_SMOKE=1");
+
   const response = await ask(cookie);
   if (!response.ok) {
     throw new Error(`Authenticated ask smoke returned HTTP ${response.status}.`);

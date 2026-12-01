@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { libraryConfig, SharedLibrary } from "../anythingllm-library";
 import { projectEvidenceForClient } from "../../client-reference";
+import { combineLibrarySources } from "../../library-answer";
 
 const config = {
   key: "fixture",
@@ -47,4 +48,44 @@ test("provider failures and unexpected catalog scopes do not produce citations",
     Response.json({ workspace: [{ slug: "private", documents: [] }] }),
   );
   await assert.rejects(wrong.books());
+});
+
+test("library search interleaves perspectives, deduplicates passages and limits one book's dominance", async () => {
+  const provider = new SharedLibrary(config, async () => Response.json({ results: [
+    { text: "First passage", metadata: { title: "Book A", pageNumber: 25 } },
+    { text: "Second passage", metadata: { title: "Book A" } },
+    { text: "Third passage", metadata: { title: "Book A" } },
+    { text: "Fourth passage", metadata: { title: "Book A" } },
+    { text: "Opposing passage", metadata: { title: "Book B" } },
+  ] }));
+  const hits = await provider.search("trade-offs");
+  const sources = combineLibrarySources([hits, [hits[0], hits[4]]]);
+  assert.deepEqual(sources.map(({ key, title }) => [key, title]), [
+    ["R1", "Book A"], ["R2", "Book A"], ["R3", "Book B"], ["R4", "Book A"],
+  ]);
+  assert.deepEqual(sources[0].positions, ["25"]);
+});
+
+test("import sends a book to the configured origin and checks that its index entry exists", async () => {
+  const location = "custom-documents/decisions.txt-f4.json";
+  let indexed = false;
+  const provider = new SharedLibrary(config, async (input, options) => {
+    const url = String(input);
+    if (url === "https://books.example/api/v1/document/upload") {
+      assert.ok(options?.body instanceof FormData);
+      assert.equal(options.body.get("file") instanceof File, true);
+      return Response.json({ success: true, documents: [{ location }] });
+    }
+    if (url === config.endpoint + "/update-embeddings") {
+      assert.deepEqual(JSON.parse(String(options?.body)), { adds: [location], deletes: [] });
+      indexed = true;
+      return Response.json({});
+    }
+    assert.equal(url, config.endpoint);
+    return Response.json({ workspace: [{ slug: config.slug, documents: indexed
+      ? [{ metadata: { title: "Decisions" }, docpath: location }]
+      : [] }] });
+  });
+  await provider.index(await provider.upload(new File(["Sample"], "decisions.txt"), "decisions.txt"));
+  assert.deepEqual(await provider.books(), ["Decisions"]);
 });

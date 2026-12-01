@@ -162,6 +162,9 @@ export async function exportAccountData(input: {
     generatedAt: new Date().toISOString(),
     user: userRows[0] ?? null,
     personalWorkspace: {
+      journalEntries: await sql`SELECT * FROM journal_entries WHERE workspace_id = ${input.workspaceId} ORDER BY created_at`,
+      principleVersions: await sql`SELECT * FROM principle_versions WHERE workspace_id = ${input.workspaceId} ORDER BY created_at`,
+      decisionEntries: await sql`SELECT * FROM decision_entries WHERE workspace_id = ${input.workspaceId} ORDER BY created_at`,
       practiceCases: await sql`SELECT * FROM practice_cases WHERE workspace_id = ${input.workspaceId} ORDER BY updated_at`,
       practiceTurns: await sql`SELECT * FROM practice_turns WHERE workspace_id = ${input.workspaceId} ORDER BY created_at`,
       actions: actionRows,

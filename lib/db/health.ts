@@ -12,7 +12,7 @@ export async function databaseHealth(): Promise<{
       SELECT id
       FROM schema_migrations
       WHERE
-        id = '0009_pmail_identity.sql'
+        id = '0010_principles_workbench.sql'
         AND checksum IS NOT NULL
       LIMIT 1
     `;

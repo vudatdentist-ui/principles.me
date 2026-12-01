@@ -1,14 +1,14 @@
 # PROJECT CONTEXT — Principles
 
-## Current product direction — Practice Studio
+## Current product direction
 
-The signed-in home opens a conversation rehearsal. A person can start with a situation, save a quick note, try a response, revisit a turn, and compare attempts. A simulated reply represents one possible reaction. Personal notes and rehearsals belong to the authenticated personal workspace.
+The signed-in home opens the shared Library at `/knowledge`. Verified library maintainers can import PDF, TXT and Markdown. Every question searches the entire shared AnythingLLM collection for direct evidence, counterarguments and conditions. GPT is preferred for synthesis with inspectable citations. The configured fallback can answer during GPT outages, and the interface shows the reported model. Private journal entries are outside that retrieval scope.
 
-The library at `/knowledge` uses the shared AnythingLLM book collection. An unavailable library or an empty result must be visible. Personal practice material is not a shared library document.
+Reflection at `/reflection` stores daily notes and an Error Log in the personal workspace. A person can start a Principle from a saved entry or move a draft to solo practice. At `/principles`, a person can write a rule, attach it to an upcoming decision, record the observed outcome and adherence, then revise the principle with a reason. Decisions retain the wording that was in effect when recorded.
 
-Team practice at `/team-practice` lets organization members rehearse a shared situation as two participants and switch roles. Personal material enters a shared exercise only through an explicit user action.
+Practice at `/practice` keeps solo rehearsal and two-person practice under the same navigation item. A simulated reply represents one possible reaction. The two participants explicitly start the shared exercise.
 
-Earlier Phase 6 records remain available under Me (`/me`), Organization and Learning. The following sections document those existing surfaces.
+Me (`/me`), Organization and Learning retain earlier records. The following sections document those existing surfaces.
 
 **Status:** Phase 6 — Product Recenter / Evolution Engine — **in progress / production**  
 **Effective date:** 2026-09-14  

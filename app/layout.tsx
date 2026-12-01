@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   description:
-    "Tập trước cuộc đối thoại, thử một cách trả lời khác và áp dụng những điều đã đọc.",
+    "Hỏi thư viện, ghi lại trải nghiệm và hoàn thiện nguyên tắc qua những quyết định thật.",
   metadataBase: new URL("https://principles.me"),
   title: "Principles",
 };

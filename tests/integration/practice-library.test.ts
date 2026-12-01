@@ -16,13 +16,26 @@ test("a shared book passage can start a private case without sharing it with ano
   const requests: string[] = [];
   const book = { title: "Fixture Book" };
   const text = "Record the assumption before the decision.";
-  const service = createServer((request, response) => {
+  const service = createServer(async (request, response) => {
     requests.push(request.method + " " + request.url);
-    if (request.headers.authorization !== "Bearer fixture-library") {
+    const isModel = request.url === "/v1/responses";
+    if (request.headers.authorization !== (isModel ? "Bearer fixture-model" : "Bearer fixture-library")) {
       response.writeHead(401).end();
       return;
     }
     response.setHeader("Content-Type", "application/json");
+    if (isModel) {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      const result = String(body.instructions).includes("Plan three")
+        ? { queries: ["decision journal", "decision exceptions", "assumptions and deadlines"] }
+        : { summary: "Record the assumptions first.", points: [{ title: "Plan", text, sources: ["R1"] }], limits: "" };
+      response.end(JSON.stringify({ model: "fixture-gpt", output: [
+        { type: "message", content: [{ type: "output_text", text: JSON.stringify(result) }] },
+      ] }));
+      return;
+    }
     response.end(
       JSON.stringify(
         request.method === "GET"
@@ -46,6 +59,8 @@ test("a shared book passage can start a private case without sharing it with ano
       "http://127.0.0.1:" + (service.address() as AddressInfo).port;
     process.env.ANYTHINGLLM_LIBRARY_WORKSPACE = "books";
     process.env.ANYTHINGLLM_API_KEY = "fixture-library";
+    process.env.LITELLM_BASE_URL = process.env.ANYTHINGLLM_BASE_URL + "/v1";
+    process.env.LITELLM_API_KEY = "fixture-model";
     const passwordHash = await hashPassword("private case fixture password");
     async function account() {
       const user = await createAccount({
@@ -65,16 +80,18 @@ test("a shared book passage can start a private case without sharing it with ano
     assert.equal((await catalog(req("/api/library", ""))).status, 401);
     assert.deepEqual(await (await catalog(req("/api/library", peer))).json(), {
       books: [book.title],
+      canImport: false,
     });
     const hit = await search(req("/api/library", owner, { query: "decision" }));
     assert.equal(hit.status, 200);
-    const { references } = await hit.json();
+    const { answer, references, model } = await hit.json();
+    assert.match(answer.summary, /assumptions/);
+    assert.equal(model, "fixture-gpt");
     assert.equal(references[0].snippet, text);
     assert.equal(references[0].title, book.title);
-    assert.deepEqual(requests, [
-      "GET /api/v1/workspace/books",
-      "POST /api/v1/workspace/books/vector-search",
-    ]);
+    assert.equal(requests.filter((item) => item === "POST /api/v1/workspace/books/vector-search").length, 4);
+    assert.equal(requests.filter((item) => item === "POST /v1/responses").length, 2);
+    const usedRequests = requests.length;
     const id = randomUUID();
     const note = await writePractice(
       req("/api/practice", owner, { kind: "note", id, situation: text }),
@@ -88,7 +105,7 @@ test("a shared book passage can start a private case without sharing it with ano
       (await readPractice(req("/api/practice?case=" + id, owner))).status,
       200,
     );
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, usedRequests);
   } finally {
     await new Promise<void>((resolve, reject) =>
       service.close((error) => (error ? reject(error) : resolve())),
