@@ -10,6 +10,8 @@ Practice at `/practice` keeps solo rehearsal and two-person practice under the s
 
 Me (`/me`), Organization and Learning retain earlier records. The following sections document those existing surfaces.
 
+GitHub `main` is the production release source. The Deploy production workflow verifies each push to `main`, stages that exact commit on Hostinger and checks the public health endpoint for the same SHA. The production environment file and service credentials live on the VPS.
+
 **Status:** Phase 6 — Product Recenter / Evolution Engine — **in progress / production**  
 **Effective date:** 2026-09-14  
 **Completed major phases:** 0–5  

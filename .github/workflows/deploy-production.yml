@@ -47,6 +47,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Verify application
         run: |
+          pnpm security:secrets
+          pnpm quality:gate
+          pnpm lint
           pnpm db:migrate
           pnpm typecheck
           pnpm test:unit
@@ -88,119 +91,7 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
 
-      - name: Check VPS capacity and book service before release staging
-        shell: bash
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_SSH_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          APP_DIR: ${{ vars.VPS_APP_DIR }}
-        run: |
-          set -Eeuo pipefail
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
-            -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" \
-            "APP_DIR='${APP_DIR:-/opt/principles-council}' bash -s" <<'REMOTE'
-          set -Eeuo pipefail
-          free -h
-          df -h / /var/lib/docker
-          docker version --format 'Docker {{.Server.Version}}'
-          for key in ANYTHINGLLM_BASE_URL ANYTHINGLLM_API_KEY ANYTHINGLLM_LIBRARY_WORKSPACE; do
-            if ! grep -Eq "^${key}=.+$" "$APP_DIR/.env.production"; then
-              echo "::error::Book service requires ${key} before staging the application release"
-              exit 1
-            fi
-          done
-          REMOTE
-
-      - name: Recover server-owned production config
-        shell: bash
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_SSH_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          APP_DIR: ${{ vars.VPS_APP_DIR }}
-          BOOTSTRAP_DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-        run: |
-          set -Eeuo pipefail
-          test -n "$VPS_HOST"
-          test -n "$VPS_USER"
-          VPS_PORT="${VPS_PORT:-22}"
-          APP_DIR="${APP_DIR:-/opt/principles-council}"
-
-          LOCAL_BOOTSTRAP="$(mktemp)"
-          REMOTE_BOOTSTRAP="/tmp/principles-bootstrap-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.env"
-          trap 'rm -f "$LOCAL_BOOTSTRAP"' EXIT
-          chmod 600 "$LOCAL_BOOTSTRAP"
-          printf 'DEEPSEEK_API_KEY=%s\n' "$BOOTSTRAP_DEEPSEEK_API_KEY" > "$LOCAL_BOOTSTRAP"
-          printf '%s\n' \
-            'LITELLM_BASE_URL=https://llm.principles.me/v1' \
-            'LITELLM_MODEL=codex' \
-            'LITELLM_REASONING_EFFORT=high' \
-            'LITELLM_MAX_TOKENS=2200' \
-            'LITELLM_TIMEOUT_MS=55000' >> "$LOCAL_BOOTSTRAP"
-
-          scp -q -P "$VPS_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            "$LOCAL_BOOTSTRAP" "$VPS_USER@$VPS_HOST:$REMOTE_BOOTSTRAP"
-
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
-            -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
-            "APP_DIR='$APP_DIR' BOOTSTRAP_FILE='$REMOTE_BOOTSTRAP' bash -s" <<'REMOTE'
-          set -Eeuo pipefail
-          : "${APP_DIR:?APP_DIR is required}"
-          : "${BOOTSTRAP_FILE:?BOOTSTRAP_FILE is required}"
-          trap 'rm -f "$BOOTSTRAP_FILE"' EXIT
-          chmod 600 "$BOOTSTRAP_FILE"
-
-          ENV_FILE="$APP_DIR/.env.production"
-          test -f "$ENV_FILE"
-
-          read_env() {
-            local name="$1"
-            local file="$2"
-            sed -n "s/^${name}=//p" "$file" | tail -n 1
-          }
-
-          write_env_if_missing() {
-            local name="$1"
-            local value="$2"
-            local file="$3"
-            if [ -z "$value" ] || grep -Eq "^${name}=.+$" "$file"; then
-              return 1
-            fi
-            local temp
-            temp="$(mktemp)"
-            grep -v "^${name}=" "$file" > "$temp" || true
-            printf '%s=%s\n' "$name" "$value" >> "$temp"
-            cat "$temp" > "$file"
-            rm -f "$temp"
-            return 0
-          }
-
-          if ! grep -Eq '^DEEPSEEK_API_KEY=.+$' "$ENV_FILE" && docker inspect principles-web >/dev/null 2>&1; then
-            CONTAINER_ENV="$(mktemp)"
-            trap 'rm -f "$BOOTSTRAP_FILE" "$CONTAINER_ENV"' EXIT
-            docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' principles-web > "$CONTAINER_ENV"
-            DEEPSEEK_VALUE="$(read_env DEEPSEEK_API_KEY "$CONTAINER_ENV")"
-            write_env_if_missing DEEPSEEK_API_KEY "$DEEPSEEK_VALUE" "$ENV_FILE" || true
-            unset DEEPSEEK_VALUE
-          fi
-
-          if ! grep -Eq '^DEEPSEEK_API_KEY=.+$' "$ENV_FILE"; then
-            DEEPSEEK_VALUE="$(read_env DEEPSEEK_API_KEY "$BOOTSTRAP_FILE")"
-            write_env_if_missing DEEPSEEK_API_KEY "$DEEPSEEK_VALUE" "$ENV_FILE" || true
-            unset DEEPSEEK_VALUE
-          fi
-
-          for name in LITELLM_API_KEY LITELLM_BASE_URL LITELLM_MODEL LITELLM_REASONING_EFFORT LITELLM_MAX_TOKENS LITELLM_TIMEOUT_MS; do
-            if ! grep -Eq "^${name}=.+$" "$ENV_FILE"; then
-              value="$(read_env "$name" "$BOOTSTRAP_FILE")"
-              write_env_if_missing "$name" "$value" "$ENV_FILE" || true
-              unset value
-            fi
-          done
-          REMOTE
-
-      - name: Upload and deploy exact commit to VPS
+      - name: Deploy exact commit using VPS-owned configuration
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -212,43 +103,28 @@ jobs:
           set -Eeuo pipefail
           test -n "$VPS_HOST"
           test -n "$VPS_USER"
-          test -n "$DEPLOY_SHA"
-          VPS_PORT="${VPS_PORT:-22}"
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
           APP_DIR="${APP_DIR:-/opt/principles-council}"
-          STAGE_DIR="/tmp/principles-council-${DEPLOY_SHA}"
+          [[ "$APP_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]
+          SSH=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15
+            -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST")
 
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
-            -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
-            "STAGE_DIR='$STAGE_DIR' bash -s" <<'REMOTE_PREP'
+          STAGE_DIR="$("${SSH[@]}" 'umask 077; mktemp -d /tmp/principles-release.XXXXXXXX')"
+          [[ "$STAGE_DIR" =~ ^/tmp/principles-release[.][A-Za-z0-9]+$ ]]
+          cleanup() {
+            "${SSH[@]}" "rm -rf -- '$STAGE_DIR'" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          git archive --format=tar "$DEPLOY_SHA" | gzip -1 |
+            "${SSH[@]}" "tar -xzf - -C '$STAGE_DIR'"
+
+          "${SSH[@]}" "APP_DIR='$APP_DIR' STAGE_DIR='$STAGE_DIR' DEPLOY_SHA='$DEPLOY_SHA' bash -s" <<'REMOTE'
           set -Eeuo pipefail
-          rm -rf "$STAGE_DIR"
-          install -d "$STAGE_DIR"
-          REMOTE_PREP
-
-          git archive --format=tar "$DEPLOY_SHA" | gzip -1 | \
-            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
-              -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
-              "tar -xzf - -C '$STAGE_DIR'"
-
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
-            -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
-            "APP_DIR='$APP_DIR' STAGE_DIR='$STAGE_DIR' DEPLOY_SHA='$DEPLOY_SHA' bash -s" <<'REMOTE'
-          set -Eeuo pipefail
-          : "${APP_DIR:?APP_DIR is required}"
-          : "${STAGE_DIR:?STAGE_DIR is required}"
-          : "${DEPLOY_SHA:?DEPLOY_SHA is required}"
-          test -f "$STAGE_DIR/scripts/deploy-production.sh"
-
-          install -d "$APP_DIR"
           test -f "$APP_DIR/.env.production"
-
-          find "$APP_DIR" -mindepth 1 -maxdepth 1 \
-            ! -name '.env.production' -exec rm -rf -- {} +
-          cp -a "$STAGE_DIR/." "$APP_DIR/"
-          rm -rf "$STAGE_DIR"
-          cd "$APP_DIR"
-
-          DEPLOY_SHA="$DEPLOY_SHA" bash scripts/deploy-production.sh
+          cd "$STAGE_DIR"
+          ln -s "$APP_DIR/.env.production" .env.production
+          export COMPOSE_PROJECT_NAME=principles-council DEPLOY_SHA
+          bash scripts/deploy-production.sh
           REMOTE
 
       - name: Verify deployed release
