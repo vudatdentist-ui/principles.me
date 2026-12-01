@@ -8,7 +8,6 @@ use App\Entity\User\User;
 use Doctrine\DBAL\Connection;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
-use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -51,7 +50,7 @@ final class PrinciplesSsoController extends AbstractController
         }
         $email = $this->db->fetchOne('SELECT lower(u.email) FROM "user" u WHERE u.id = ? AND ' . self::ELIGIBLE, [$user->id]);
         if (!\is_string($email)) {
-            return new RedirectResponse(self::CALLBACK . '?error=access_denied&state=' . $state, 303, self::PRIVATE_HEADERS);
+            return $this->returnToPrinciples(['error' => 'access_denied', 'state' => $state]);
         }
         if (!$request->isMethod('POST')) {
             return $this->render('security/principles_sso.html.twig', [
@@ -73,7 +72,15 @@ final class PrinciplesSsoController extends AbstractController
             ]);
         });
 
-        return new RedirectResponse(self::CALLBACK . '?code=' . $code . '&state=' . $state, 303, self::PRIVATE_HEADERS);
+        return $this->returnToPrinciples(['code' => $code, 'state' => $state]);
+    }
+
+    private function returnToPrinciples(array $query): Response
+    {
+        // Commit the same-origin form response before navigating to the relying party.
+        $url = self::CALLBACK . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+
+        return $this->render('security/principles_sso_return.html.twig', ['url' => $url], new Response(headers: self::PRIVATE_HEADERS));
     }
 
     #[Route('/login/principles/exchange', name: 'principles_sso_exchange', methods: ['POST'])]
