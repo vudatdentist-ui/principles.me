@@ -36,6 +36,7 @@ export async function GET(request: Request) {
 const search = z.object({
   query: z.string().trim().min(1).max(1000),
   locale: z.enum(["vi", "en"]).default("vi"),
+  includeExternal: z.boolean().default(false),
 }).strict();
 export async function POST(request: Request) {
   try {
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
     const owner = process.env.LIBRARY_CHATGPT_OWNER_EMAIL?.trim().toLowerCase();
     const useChatGptPlan = Boolean(owner && session.user.email.toLowerCase() === owner &&
       (await db()`SELECT 1 FROM users WHERE id = ${session.user.id} AND email_verified_at IS NOT NULL`).length);
-    return json(await answerFromLibrary(library, parsed.data.query, parsed.data.locale, request.signal, useChatGptPlan));
+    return json(await answerFromLibrary(library, parsed.data.query, parsed.data.locale, request.signal, useChatGptPlan, parsed.data.includeExternal));
   } catch {
     return json({ error: "unavailable" }, 503);
   }

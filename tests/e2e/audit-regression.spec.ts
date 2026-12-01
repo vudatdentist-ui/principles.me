@@ -44,6 +44,41 @@ test("optional-verification signup opens the library without a manual reload", a
   ).toBeVisible();
 });
 
+test("library compares outside sources by default and lets readers ask from books only", async ({ page }) => {
+  await account(page);
+  const requests: boolean[] = [];
+  await page.route("**/api/library", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { books: ["Decision Book"], canImport: false } });
+    const { includeExternal } = route.request().postDataJSON();
+    requests.push(includeExternal);
+    const book = { key: "R1", title: "Decision Book", snippet: "Write down the assumptions.", page: "12",
+      sourceType: "shared_library", url: null, publication: null, publishedAt: null };
+    const paper = { key: "W1", title: "A Study of Assumptions", snippet: "The setting matters.", page: null,
+      sourceType: "research_abstract", url: "https://doi.org/10.1234/fixture", publication: "Example Journal", publishedAt: "2024" };
+    return route.fulfill({ json: {
+      answer: { summary: "Record the assumptions.", points: [
+        { title: "Conditions", text: "The setting matters.", sources: includeExternal ? ["R1", "W1"] : ["R1"] },
+      ], limits: "" },
+      references: includeExternal ? [book, paper] : [book], model: "fixture-gpt",
+      externalSearch: { web: includeExternal ? "unavailable" : "not_requested", research: includeExternal ? "found" : "not_requested" },
+    } });
+  });
+  await page.goto("/knowledge");
+  const compare = page.getByRole("checkbox", { name: "Compare with web and research sources" });
+  await expect(compare).toBeChecked();
+  await page.getByRole("textbox", { name: "What would you like to ask the library?" }).fill("When should we record assumptions?");
+  await page.getByRole("button", { name: "Ask the library" }).click();
+  await expect(page.getByRole("link", { name: "Decision Book · p. 12" })).toHaveAttribute("href", "#source-R1");
+  await expect(page.getByRole("link", { name: "A Study of Assumptions" }).first()).toHaveAttribute("href", "#source-W1");
+  await expect(page.getByRole("link", { name: "A Study of Assumptions" }).last()).toHaveAttribute("href", "https://doi.org/10.1234/fixture");
+  await expect(page.getByText("Web search is temporarily unavailable.")).toBeVisible();
+  await compare.uncheck();
+  await page.getByRole("button", { name: "Ask the library" }).click();
+  await expect(page.getByRole("link", { name: "Decision Book · p. 12" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "A Study of Assumptions" })).toHaveCount(0);
+  expect(requests).toEqual([true, false]);
+});
+
 test("sign-out failure stays on the page and offers an accessible error", async ({
   page,
 }) => {

@@ -30,7 +30,7 @@
   font-weight: 600;
 }
 .page textarea,
-.page input {
+.page input:not([type="checkbox"]) {
   display: block;
   width: 100%;
   padding: 0.85rem;
