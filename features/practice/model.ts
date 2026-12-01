@@ -1,6 +1,7 @@
 export interface PracticeCase {
   id: string;
   situation: string;
+  goal: string | null;
   updatedAt: string;
 }
 
@@ -9,6 +10,12 @@ export interface Turn {
   parentId: string | null;
   reply: string | null;
   counterpart: string;
+}
+
+export interface PracticeFeedback {
+  strength: string;
+  adjustment: string;
+  example: string;
 }
 
 export function conversation(turns: Turn[], end: string | null) {

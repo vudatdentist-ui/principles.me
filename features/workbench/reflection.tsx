@@ -85,7 +85,7 @@ export function Reflection({ entries }: { entries: Entry[] }) {
         <button type="button" disabled={busy} onClick={() => {
           sessionStorage.setItem("practice-book-draft", entry.body.slice(0, 2000));
           router.push("/practice");
-        }}>{say("Đưa vào Phòng tập", "Take to Practice")}</button>
+        }}>{say("Đưa vào Luyện tập", "Take to Practice")}</button>
         <button type="button" disabled={busy} onClick={() => edit(entry)}>{say("Sửa", "Edit")}</button>
         <button type="button" disabled={busy} onClick={() => {
           if (!window.confirm(say("Xóa ghi chép này?", "Delete this entry?"))) return;

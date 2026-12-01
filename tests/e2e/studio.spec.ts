@@ -62,7 +62,7 @@ test("save, reopen, rehearse and compare replies", async ({ page }, info) => {
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 830 });
     await expect(
-      page.getByRole("heading", { name: "Situation studio" }),
+      page.getByRole("heading", { name: "Practice", exact: true }),
     ).toBeVisible();
     expect(
       await page.evaluate(
@@ -77,11 +77,18 @@ test("save, reopen, rehearse and compare replies", async ({ page }, info) => {
   await page
     .getByLabel("What would you like to practise saying?")
     .fill(scenario);
+  await page.getByLabel("What do you want to achieve? (optional)").fill("Agree on a new deadline I can meet.");
   await page.getByRole("button", { name: "Save for later" }).click();
   await expect(page.getByText("Private scenario saved.")).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: scenario }).click();
+  await expect(page.getByText(/Agree on a new deadline I can meet/)).toBeVisible();
   await page.getByRole("button", { name: "Begin rehearsal" }).click();
+  const suggested = "Could we agree on a new deadline after checking what remains?";
+  await page.route("**/api/practice", (route) => {
+    if (route.request().method() !== "POST" || route.request().postDataJSON()?.kind !== "feedback") return route.fallback();
+    return route.fulfill({ json: { feedback: { strength: "You stated the request.", adjustment: "Name the next step.", example: suggested } } });
+  });
   for (const answer of [
     "Can we extend by a week?",
     "Could we deliver the first half tomorrow?",
@@ -91,14 +98,21 @@ test("save, reopen, rehearse and compare replies", async ({ page }, info) => {
     await expect(
       page.getByText(answer, { exact: false }).first(),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Retry this turn" }).click();
+    if (answer.startsWith("Can")) {
+      await page.getByRole("button", { name: "Get feedback on your reply" }).click();
+      await expect(page.getByText("Name the next step.", { exact: false })).toBeVisible();
+      await page.getByRole("button", { name: "Retry with suggested wording" }).click();
+      await expect(page.getByLabel("What would you say?")).toHaveValue(suggested);
+    } else {
+      await page.getByRole("button", { name: "Retry this turn" }).click();
+    }
   }
   await expect(page.getByRole("button", { name: "Continue here" })).toHaveCount(
     2,
   );
 });
 
-test("an error becomes a principle, an applied decision and a revised rule", async ({ page }) => {
+test("an error becomes a title-only principle, an applied decision and a revised principle", async ({ page }) => {
   const signup = await page.request.post("/api/auth/signup", {
     headers: { origin: "http://127.0.0.1:3000" },
     data: {
@@ -114,8 +128,8 @@ test("an error becomes a principle, an applied decision and a revised rule", asy
   await page.getByLabel(/What would you try differently/).fill("Ask who owns delivery before committing.");
   await page.getByRole("button", { name: "Save entry" }).click();
   await page.getByRole("link", { name: "Create principle" }).click();
-  await page.getByLabel("When does it apply?").fill("I promise a deadline");
-  await expect(page.getByLabel("What will I do?")).toHaveValue("Ask who owns delivery before committing.");
+  await expect(page.getByLabel("Principle title")).toHaveValue("Ask who owns delivery before committing.");
+  await expect(page.getByLabel("Explanation (optional)")).toHaveValue("");
   await page.getByRole("button", { name: "Save principle" }).click();
   await page.getByRole("button", { name: "Apply to a decision" }).click();
   await page.getByLabel("What are you deciding?").fill("Agree the next delivery date.");
@@ -127,10 +141,10 @@ test("an error becomes a principle, an applied decision and a revised rule", asy
   await page.getByRole("button", { name: "Save outcome" }).click();
   await expect(page.getByText("Followed", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Review", exact: true }).click();
-  await page.getByLabel("What will I do?").fill("Ask who owns delivery and who approves it.");
-  await page.getByLabel("Reason for the change").fill("The owner could not confirm approval.");
+  await page.getByLabel("Principle title").fill("Ask who owns delivery and who approves it.");
+  await page.getByLabel("Explanation (optional)").fill("The owner could not confirm approval.");
   await page.getByRole("button", { name: "Save version" }).click();
   await page.getByText("Version history", { exact: true }).click();
-  await expect(page.getByText("The owner could not confirm approval.", { exact: false })).toBeVisible();
+  await expect(page.getByText("The owner could not confirm approval.", { exact: true }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { useI18n } from "@/features/i18n/locale";
-import { conversation, type PracticeCase, type Turn } from "./model";
+import { conversation, type PracticeCase, type PracticeFeedback, type Turn } from "./model";
 import styles from "./studio.module.css";
 
 async function request<T>(url: string, body?: object): Promise<T> {
@@ -21,12 +22,15 @@ async function request<T>(url: string, body?: object): Promise<T> {
 
 export default function PracticeStudio() {
   const { locale } = useI18n();
+  const router = useRouter();
   const say = (vi: string, en: string) => (locale === "vi" ? vi : en);
   const [cases, setCases] = useState<PracticeCase[]>([]);
   const [current, choose] = useState<PracticeCase | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [end, setEnd] = useState<string | null>(null);
   const [draft, edit] = useState("");
+  const [goal, setGoal] = useState("");
+  const [feedback, setFeedback] = useState<Record<string, PracticeFeedback>>({});
   const [reply, respond] = useState("");
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -38,6 +42,11 @@ export default function PracticeStudio() {
     if (excerpt) {
       edit(excerpt);
       sessionStorage.removeItem("practice-book-draft");
+    }
+    const goalDraft = sessionStorage.getItem("practice-goal-draft");
+    if (goalDraft) {
+      setGoal(goalDraft);
+      sessionStorage.removeItem("practice-goal-draft");
     }
     request<{ cases: PracticeCase[] }>("/api/practice")
       .then((data) => {
@@ -95,9 +104,11 @@ export default function PracticeStudio() {
       kind: "note",
       id: crypto.randomUUID(),
       situation: draft,
+      goal,
     });
     setCases((prev) => [note, ...prev]);
     edit("");
+    setGoal("");
     setSaved(true);
     if (rehearse) {
       choose(note);
@@ -117,6 +128,14 @@ export default function PracticeStudio() {
     respond("");
   }
   const path = conversation(turns, end);
+  const attempt = path.at(-1);
+  const coaching = attempt && feedback[attempt.id];
+  const replyId = "reply";
+  function retry(turn: Turn, draftReply: string) {
+    setEnd(turn.parentId);
+    respond(draftReply);
+    window.requestAnimationFrame(() => document.getElementById(replyId)?.focus());
+  }
   const samples = [
     say(
       "Đồng đội của tôi vừa trễ hẹn lần thứ hai.",
@@ -129,7 +148,7 @@ export default function PracticeStudio() {
   ];
   return (
     <section className={styles.page}>
-      <h1>{say("Phòng tập tình huống", "Situation studio")}</h1>
+      <h1>{say("Luyện tập", "Practice")}</h1>
       {error && (
         <p role="alert">
           {say(
@@ -159,6 +178,10 @@ export default function PracticeStudio() {
               value={draft}
               onChange={(e) => edit(e.target.value)}
             />
+            <label htmlFor="practice-goal">{say("Bạn muốn đạt điều gì? (tùy chọn)", "What do you want to achieve? (optional)")}</label>
+            <textarea id="practice-goal" maxLength={500} rows={2} value={goal}
+              placeholder={say("Ví dụ: Thống nhất thời hạn mới mà không hứa quá khả năng.", "For example, agree on a new deadline I can meet.")}
+              onChange={(event) => setGoal(event.target.value)} />
             <div className={styles.actions}>
               <button
                 type="button"
@@ -216,9 +239,10 @@ export default function PracticeStudio() {
                 setSaved(false);
               }}
             >
-              {say("Về phòng tập", "Back to studio")}
+              {say("Về danh sách", "Back to scenarios")}
             </button>
             <h2>{current.situation}</h2>
+            {current.goal && <p className={styles.preserve}><b>{say("Mục tiêu", "Goal")}</b> · {current.goal}</p>}
             {path.map((turn) => (
               <article key={turn.id}>
                 {turn.reply && (
@@ -230,10 +254,7 @@ export default function PracticeStudio() {
                 {turn.parentId && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setEnd(turn.parentId);
-                      respond(turn.reply ?? "");
-                    }}
+                    onClick={() => retry(turn, turn.reply ?? "")}
                   >
                     {say("Tập lại lượt này", "Retry this turn")}
                   </button>
@@ -242,6 +263,27 @@ export default function PracticeStudio() {
             ))}
             {end ? (
               <>
+                {attempt?.reply && (coaching ? <section aria-live="polite">
+                  <h3>{say("Góp ý cho câu vừa rồi", "Feedback on your reply")}</h3>
+                  {coaching.strength && <p><b>{say("Điểm làm tốt", "What worked")}</b> · {coaching.strength}</p>}
+                  <p><b>{say("Điều nên thử khác", "What to change")}</b> · {coaching.adjustment}</p>
+                  <blockquote>{coaching.example}</blockquote>
+                  <div className={styles.actions}>
+                    <button type="button" onClick={() => retry(attempt, coaching.example)}>
+                      {say("Thử lại với câu gợi ý", "Retry with suggested wording")}
+                    </button>
+                    <button type="button" onClick={() => {
+                      sessionStorage.setItem("principles-reflection-draft", [current.situation, current.goal, attempt.reply,
+                        coaching.adjustment, coaching.example].filter(Boolean).join("\n\n"));
+                      router.push("/reflection");
+                    }}>{say("Đưa vào Phản tư", "Take to Reflection")}</button>
+                  </div>
+                </section> : <button type="button" onClick={() => run(async () => {
+                  const result = await request<{ feedback: PracticeFeedback }>("/api/practice", {
+                    kind: "feedback", caseId: current.id, turnId: attempt.id, locale,
+                  });
+                  setFeedback((previous) => ({ ...previous, [attempt.id]: result.feedback }));
+                })}>{say("Nhận góp ý cho câu vừa rồi", "Get feedback on your reply")}</button>)}
                 {turns.some((t) => t.parentId === end) && (
                   <section>
                     <h3>{say("So sánh các lần trả lời", "Compare replies")}</h3>
@@ -266,11 +308,11 @@ export default function PracticeStudio() {
                     </div>
                   </section>
                 )}
-                <label htmlFor="reply">
+                <label htmlFor={replyId}>
                   {say("Bạn sẽ nói gì?", "What would you say?")}
                 </label>
                 <textarea
-                  id="reply"
+                  id={replyId}
                   rows={3}
                   maxLength={2000}
                   value={reply}

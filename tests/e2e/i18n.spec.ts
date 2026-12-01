@@ -75,7 +75,7 @@ test("authenticated core surfaces default to Vietnamese", async ({ page }, testI
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("lang", "vi");
   const primary = page.getByRole("navigation", { name: "Điều hướng chính" });
-  for (const label of ["Thư viện", "Phản tư", "Nguyên tắc của tôi", "Phòng tập"]) {
+  for (const label of ["Thư viện", "Phản tư", "Nguyên tắc của tôi", "Luyện tập"]) {
     await expect(primary.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   await page.getByRole("link", { name: "Tôi", exact: true }).press("Enter");

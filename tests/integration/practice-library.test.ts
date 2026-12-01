@@ -11,6 +11,8 @@ import {
 } from "../../app/api/practice/route";
 import { createAccount, createSession } from "../../features/auth/repository";
 import { hashPassword } from "../../features/auth/password";
+import { appendTurn } from "../../features/practice/repository";
+import { optionalSession } from "../../features/auth/session";
 import { closeDatabaseForTests } from "../../lib/db/client";
 
 test("a shared book passage can start a private case without sharing it with another reader", async () => {
@@ -19,6 +21,8 @@ test("a shared book passage can start a private case without sharing it with ano
   const book = { title: `${title} — Prebuilt RAG` };
   const text = "Record the assumption before the decision.";
   let syntheses = 0;
+  const coached: string[] = [];
+  const feedback = { strength: "Bạn nêu yêu cầu rõ.", adjustment: "Thử đề xuất mốc cụ thể.", example: "Ta chốt một phần vào thứ Sáu nhé?" };
   const service = createServer(async (request, response) => {
     requests.push(request.method + " " + request.url);
     const isModel = request.url === "/v1/responses";
@@ -31,7 +35,9 @@ test("a shared book passage can start a private case without sharing it with ano
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString());
-      const result = String(body.instructions).includes("Plan three")
+      const coaching = String(body.instructions).includes("Coach the participant");
+      if (coaching) coached.push(JSON.stringify(body));
+      const result = coaching ? feedback : String(body.instructions).includes("Plan three")
         ? { queries: ["decision journal", "decision exceptions", "assumptions and deadlines"] }
         : {
             summary: "Hãy ghi lại giả định trước khi quyết định.",
@@ -102,10 +108,12 @@ test("a shared book passage can start a private case without sharing it with ano
     assert.equal(requests.filter((item) => item === "POST /v1/responses").length, 3);
     const usedRequests = requests.length;
     const id = randomUUID();
+    const goal = "Agree on a realistic deadline";
     const note = await writePractice(
-      req("/api/practice", owner, { kind: "note", id, situation: text }),
+      req("/api/practice", owner, { kind: "note", id, situation: text, goal }),
     );
     assert.equal(note.status, 200);
+    assert.equal((await note.json()).note.goal, goal);
     assert.equal(
       (await readPractice(req("/api/practice?case=" + id, peer))).status,
       404,
@@ -115,6 +123,22 @@ test("a shared book passage can start a private case without sharing it with ano
       200,
     );
     assert.equal(requests.length, usedRequests);
+    const session = await optionalSession(req("/api/practice", owner));
+    assert.ok(session);
+    const opening = randomUUID();
+    const turn = randomUUID();
+    const reply = "Could we move the deadline?";
+    await appendTurn(session.workspace.id, id, { id: opening, parentId: null, reply: null, counterpart: "When can you deliver?" });
+    await appendTurn(session.workspace.id, id, { id: turn, parentId: opening, reply, counterpart: "I need a date we can explain." });
+    const askForFeedback = { kind: "feedback", caseId: id, turnId: turn, locale: "vi" };
+    assert.equal((await writePractice(req("/api/practice", peer, askForFeedback))).status, 404);
+    assert.equal((await writePractice(req("/api/practice", owner, { ...askForFeedback, turnId: opening }))).status, 404);
+    assert.equal(coached.length, 0);
+    const advice = await writePractice(req("/api/practice", owner, askForFeedback));
+    assert.equal(advice.status, 200);
+    assert.deepEqual(await advice.json(), { feedback });
+    assert.equal(coached.length, 1);
+    assert.ok(coached[0].includes(goal) && coached[0].includes(reply));
   } finally {
     await new Promise<void>((resolve, reject) =>
       service.close((error) => (error ? reject(error) : resolve())),

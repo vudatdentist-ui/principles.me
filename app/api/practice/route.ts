@@ -21,12 +21,14 @@ import { conversation } from "@/features/practice/model";
 import {
   respondInCharacter,
   roleplayMessages,
+  coachAttempt,
 } from "@/features/practice/roleplay";
 
 const uuid = z.uuid();
 const text = z.string().trim().min(1).max(2000);
 const action = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("note"), id: uuid, situation: text }),
+  z.strictObject({ kind: z.literal("note"), id: uuid, situation: text, goal: z.string().trim().max(500).optional() }),
+  z.strictObject({ kind: z.literal("feedback"), caseId: uuid, turnId: uuid, locale: z.enum(["vi", "en"]) }),
   z.strictObject({
     kind: z.literal("turn"),
     id: uuid,
@@ -72,14 +74,21 @@ export async function POST(request: Request) {
     if (!parsed.success) return json({ error: "Invalid rehearsal" }, 400);
     const input = parsed.data;
     if (input.kind === "note") {
-      const note = await saveNote(workspace, input.id, input.situation);
+      const note = await saveNote(workspace, input.id, input.situation, input.goal || null);
       return note ? json({ note }) : conflict();
     }
-    if ((input.parentId === null) !== (input.reply === null))
-      return json({ error: "Invalid exchange" }, 400);
     const note = await getCase(workspace, input.caseId);
     if (!note) return missing();
     const turns = await listTurns(workspace, input.caseId);
+    if (input.kind === "feedback") {
+      const path = conversation(turns, input.turnId);
+      if (!path.at(-1)?.reply) return missing();
+      const aiQuota = await consumePeopleAiQuota(context, "practice.feedback");
+      if (!aiQuota.allowed) return quotaResponse(aiQuota.retryAfterSeconds);
+      return json({ feedback: await coachAttempt(note, path, input.locale, request.signal) });
+    }
+    if ((input.parentId === null) !== (input.reply === null))
+      return json({ error: "Invalid exchange" }, 400);
     const existing = turns.find(
       (turn) =>
         turn.id === input.id ||
@@ -95,7 +104,7 @@ export async function POST(request: Request) {
     const aiQuota = await consumePeopleAiQuota(context, "practice.roleplay");
     if (!aiQuota.allowed) return quotaResponse(aiQuota.retryAfterSeconds);
     const counterpart = await respondInCharacter(
-      roleplayMessages(note.situation, path, input.reply, input.locale),
+      roleplayMessages(note.situation, path, input.reply, input.locale, note.goal),
       request.signal,
     );
     const turn = await appendTurn(workspace, note.id, {

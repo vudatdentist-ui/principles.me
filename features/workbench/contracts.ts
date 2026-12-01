@@ -10,11 +10,14 @@ const journal = {
   lesson: optionalText(3000),
 };
 const principle = { trigger: text(500), rule: text(1500), rationale: optionalText(3000) };
+const simplePrinciple = { title: text(1500), description: optionalText(3000).default("") };
 export const workbenchAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("journal-create"), ...journal }),
   z.strictObject({ action: z.literal("journal-update"), id, version, ...journal }),
   z.strictObject({ action: z.literal("journal-delete"), id, version }),
   z.strictObject({ action: z.literal("principle-create"), ...principle, origin: id.optional() }),
+  z.strictObject({ action: z.literal("principle-add"), ...simplePrinciple, origin: id.optional() }),
+  z.strictObject({ action: z.literal("principle-edit"), id, version, ...simplePrinciple }),
   z.strictObject({
     action: z.literal("principle-revise"), id, version, ...principle, reason: text(2000),
     state: z.enum(["testing", "trusted", "challenged", "retired"]),

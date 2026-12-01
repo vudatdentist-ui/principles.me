@@ -61,14 +61,19 @@ export async function writeWorkbench(action: WorkbenchAction, workspace: string,
       `;
       return deleted ? action.id : null;
     }
-    case "principle-create": {
+    case "principle-create":
+    case "principle-add": {
       if (action.origin && !(await journalEntries(workspace, action.origin)).length) return null;
+      const fields = action.action === "principle-add"
+        ? { trigger: action.title, rule: action.title, rationale: action.description }
+        : { trigger: action.trigger, rule: action.rule, rationale: action.rationale };
       return (await persistManualPrinciple({
-        trigger: action.trigger, rule: action.rule, rationale: action.rationale, originJournalEntryId: action.origin,
+        ...fields, originJournalEntryId: action.origin,
         workspaceId: workspace, userId: user,
       })).id;
     }
     case "principle-revise":
+    case "principle-edit":
       return sql.begin(async (transaction) => {
         const [previous] = await transaction`
           SELECT trigger, rule, rationale, lifecycle_state FROM principles
@@ -76,16 +81,20 @@ export async function writeWorkbench(action: WorkbenchAction, workspace: string,
             AND acceptance_state IN ('accepted', 'revised') FOR UPDATE
         `;
         if (!previous) return null;
+        const { trigger, rule, rationale, state, reason } = action.action === "principle-edit" ? {
+          trigger: previous.trigger === previous.rule ? action.title : String(previous.trigger),
+          rule: action.title, rationale: action.description, state: String(previous.lifecycle_state), reason: "",
+        } : action;
         await transaction`
           INSERT INTO principle_versions (workspace_id, principle_id, previous_trigger, previous_rule,
             previous_rationale, previous_state, revised_trigger, revised_rule, revised_rationale, revised_state, reason)
           VALUES (${workspace}, ${action.id}, ${String(previous.trigger)}, ${String(previous.rule)},
-            ${previous.rationale as string | null}, ${String(previous.lifecycle_state)}, ${action.trigger}, ${action.rule},
-            ${action.rationale || null}, ${action.state}, ${action.reason})
+            ${previous.rationale as string | null}, ${String(previous.lifecycle_state)}, ${trigger}, ${rule},
+            ${rationale || null}, ${state}, ${reason})
         `;
         await transaction`
-          UPDATE principles SET trigger = ${action.trigger}, rule = ${action.rule}, rationale = ${action.rationale || null},
-            lifecycle_state = ${action.state}, acceptance_state = 'revised', updated_at = now()
+          UPDATE principles SET trigger = ${trigger}, rule = ${rule}, rationale = ${rationale || null},
+            lifecycle_state = ${state}, acceptance_state = 'revised', updated_at = now()
           WHERE workspace_id = ${workspace} AND id = ${action.id}
         `;
         return action.id;

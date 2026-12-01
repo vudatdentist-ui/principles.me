@@ -2,7 +2,7 @@ import { db } from "@/lib/db/client";
 import type { PracticeCase, Turn } from "./model";
 
 export async function listCases(workspace: string) {
-  return db()<PracticeCase[]>`SELECT id, situation, updated_at AS "updatedAt"
+  return db()<PracticeCase[]>`SELECT id, situation, goal, updated_at AS "updatedAt"
     FROM practice_cases WHERE workspace_id = ${workspace} ORDER BY updated_at DESC, id`;
 }
 
@@ -10,21 +10,22 @@ export async function saveNote(
   workspace: string,
   id: string,
   situation: string,
+  goal: string | null = null,
 ) {
   const rows = await db()<
     PracticeCase[]
-  >`INSERT INTO practice_cases (workspace_id,id,situation)
-    VALUES (${workspace},${id},${situation}) ON CONFLICT (id) DO NOTHING
-    RETURNING id, situation, updated_at AS "updatedAt"`;
+  >`INSERT INTO practice_cases (workspace_id,id,situation,goal)
+    VALUES (${workspace},${id},${situation},${goal}) ON CONFLICT (id) DO NOTHING
+    RETURNING id, situation, goal, updated_at AS "updatedAt"`;
   if (rows[0]) return rows[0];
   const existing = await getCase(workspace, id);
-  return existing?.situation === situation ? existing : null;
+  return existing?.situation === situation && existing.goal === goal ? existing : null;
 }
 
 export async function getCase(workspace: string, id: string) {
   const rows = await db()<
     PracticeCase[]
-  >`SELECT id, situation, updated_at AS "updatedAt"
+  >`SELECT id, situation, goal, updated_at AS "updatedAt"
     FROM practice_cases WHERE workspace_id = ${workspace} AND id = ${id}`;
   return rows[0];
 }
