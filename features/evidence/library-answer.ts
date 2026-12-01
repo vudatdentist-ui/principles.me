@@ -20,7 +20,19 @@ const answerSchema = z.object({
 export type LibraryAnswer = z.infer<typeof answerSchema>;
 const queriesSchema = z.object({ queries: z.array(z.string().trim().min(1).max(400)).length(3) }).strict();
 
-async function libraryObject<T>(request: GenerateObjectRequest<T>): Promise<T> {
+async function libraryObject<T>(request: GenerateObjectRequest<T>, useChatGptPlan: boolean): Promise<T> {
+  const gatewayKey = process.env.LIBRARY_CHATGPT_GATEWAY_KEY?.trim();
+  if (useChatGptPlan && gatewayKey) {
+    const chatgpt = instrumentAiProvider(new OpenAIResponsesProvider({
+      apiKey: gatewayKey, model: "gpt-6.1-sol", baseUrl: "http://principles-litellm:4000/v1",
+      providerId: "library-chatgpt-plan", reasoningEffort: "low",
+    }));
+    try {
+      return await chatgpt.generateObject(request);
+    } catch (error) {
+      if (request.signal?.aborted) throw error;
+    }
+  }
   const apiKey = process.env.LIBRARY_OPENAI_API_KEY?.trim();
   const model = process.env.LIBRARY_OPENAI_MODEL?.trim();
   if (apiKey && model) {
@@ -63,6 +75,7 @@ export async function answerFromLibrary(
   query: string,
   locale: "vi" | "en",
   signal: AbortSignal,
+  useChatGptPlan = false,
 ) {
   const fallbackQueries = [
     query,
@@ -76,7 +89,7 @@ export async function answerFromLibrary(
       { role: "user", content: query },
     ],
     parse: (value) => queriesSchema.parse(value),
-  }).catch(() => null);
+  }, useChatGptPlan).catch(() => null);
   const queries = plan ? [query, ...plan.queries] : fallbackQueries;
   const results = await Promise.all(queries.map((text) => library.search(text, signal, 14)));
   const passages = combineLibrarySources(results);
@@ -104,7 +117,7 @@ export async function answerFromLibrary(
       };
     },
   };
-  const answer = await libraryObject(answerRequest).catch((error) => {
+  const answer = await libraryObject(answerRequest, useChatGptPlan).catch((error) => {
     if (!(error instanceof AiProviderError) || error.code !== "invalid_model_output") throw error;
     return libraryObject({
       ...answerRequest,
@@ -112,7 +125,7 @@ export async function answerFromLibrary(
         { role: "system", content: answerRequest.messages[0].content + " Keep the entire reply under 200 words. Prioritize the two best-supported perspectives." },
         answerRequest.messages[1],
       ],
-    });
+    }, useChatGptPlan);
   });
   const used = new Set(answer.points.flatMap((point) => point.sources));
   return {
