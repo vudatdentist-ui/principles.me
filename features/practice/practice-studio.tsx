@@ -180,7 +180,7 @@ export default function PracticeStudio() {
             />
             <label htmlFor="practice-goal">{say("Bạn muốn đạt điều gì? (tùy chọn)", "What do you want to achieve? (optional)")}</label>
             <textarea id="practice-goal" maxLength={500} rows={2} value={goal}
-              placeholder={say("Ví dụ: Thống nhất thời hạn mới mà không hứa quá khả năng.", "For example, agree on a new deadline I can meet.")}
+              placeholder={say("Ví dụ, thống nhất thời hạn mới mà mình có thể đáp ứng.", "For example, agree on a new deadline I can meet.")}
               onChange={(event) => setGoal(event.target.value)} />
             <div className={styles.actions}>
               <button
