@@ -13,7 +13,11 @@ type AuthPayload = {
   error?: string;
 };
 
-export function AuthScreen({ signupAvailable }: { signupAvailable: boolean }) {
+export function AuthScreen({ signupAvailable, pmailEnabled, pmailStatus }: {
+  signupAvailable: boolean;
+  pmailEnabled?: boolean;
+  pmailStatus?: "link" | "failed";
+}) {
   const { t } = useI18n();
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
@@ -123,6 +127,14 @@ export function AuthScreen({ signupAvailable }: { signupAvailable: boolean }) {
       <section className={styles.panel}>
         <LanguageSwitcher className={styles.languageSelect} />
         <h1>Principles</h1>
+        {pmailEnabled ? (
+          <a className={styles.pmailSignIn} href="/api/auth/pmail/start"><T>Sign in with Pmail</T></a>
+        ) : null}
+        {pmailStatus === "link" ? (
+          <p className={styles.notice} role="status"><T>Sign in to your existing Principles account, then link Pmail from Account settings.</T></p>
+        ) : pmailStatus === "failed" ? (
+          <p className={styles.error} role="alert"><T>Could not sign in with Pmail. Try again.</T></p>
+        ) : null}
         <div className={styles.mode}>
           <button
             disabled={working}

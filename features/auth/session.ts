@@ -3,10 +3,11 @@ import { sessionContext } from "./repository";
 
 export const SESSION_COOKIE = "principles_session";
 const MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+export const PMAIL_SESSION_SECONDS = 12 * 60 * 60;
 
-export function sessionCookie(token: string): string {
+export function sessionCookie(token: string, maxAge = MAX_AGE_SECONDS): string {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_SECONDS}${secure}`;
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
 
 export function clearedSessionCookie(): string {

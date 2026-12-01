@@ -1,0 +1,17 @@
+{% extends '_layout/app.html.twig' %}
+{% block title %}Principles · Pmail{% endblock %}
+{% block body %}
+    <main class="min-h-screen flex items-center justify-center app-bg px-4">
+        <section class="max-w-sm w-full bg-surface border border-line rounded-pane p-8" lang="vi">
+            <h1 class="text-xl font-semibold text-ink">Đăng nhập Principles.me</h1>
+            <p class="mt-3 text-sm text-ink-muted">Tiếp tục bằng tài khoản Pmail <strong>{{ email }}</strong>.</p>
+            <form method="post" data-turbo="false" action="{{ path('principles_sso_authorize') }}" class="mt-5">
+                <input type="hidden" name="_token" value="{{ csrf_token('principles_sso') }}">
+                <input type="hidden" name="state" value="{{ state }}">
+                <input type="hidden" name="challenge" value="{{ challenge }}">
+                <button type="submit" class="bg-accent text-accent-ink font-medium rounded-lg px-4 py-2">Tiếp tục</button>
+                <a class="ml-3 text-sm text-ink-muted" href="https://principles.me/">Hủy</a>
+            </form>
+        </section>
+    </main>
+{% endblock %}

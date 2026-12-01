@@ -23,3 +23,17 @@
   font-size: 0.82rem;
   padding: 0.38rem 0.6rem;
 }
+.pmailSignIn {
+  display: block;
+  margin: 1rem 0;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid currentColor;
+  border-radius: 0.3rem;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+}
+
+.pmailSignIn:hover {
+  text-decoration: underline;
+}

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createAccount,
+  createPmailSession,
   createSession,
   sessionContext,
   SignupClosedError,
@@ -32,6 +33,36 @@ function isForeignKeyViolation(error: unknown): boolean {
       (error as { code?: unknown }).code === "23503"
   );
 }
+
+test("Pmail creates one personal workspace and requires ownership to link existing users", async () => {
+  process.env.AUTH_SIGNUP_MODE = "open";
+  await resetDatabase();
+  try {
+    const email = "linked@principles.me";
+    const existing = await createAccount({ email, passwordHash: await hashPassword("a strong integration password") });
+    const identity = { subject: "101", email };
+    assert.equal(await createPmailSession(identity, null, 3600), "link-required");
+    assert.equal(await createPmailSession(identity, "8b007f3a-3d61-4abe-a291-afe6fe68b377", 3600), null);
+    const linked = await createPmailSession(identity, existing.userId, 3600);
+    assert.ok(linked && linked !== "link-required");
+    assert.equal((await sessionContext(linked.token))?.workspace.id, existing.workspaceId);
+    assert.equal(await createPmailSession({ ...identity, subject: "102" }, null, 3600), null);
+    assert.equal(await createPmailSession({ ...identity, email: "other@principles.me" }, null, 3600), null);
+
+    const fresh = { subject: "103", email: "fresh@principles.me" };
+    const sessions = await Promise.all([createPmailSession(fresh, null, 3600), createPmailSession(fresh, null, 3600)]);
+    const workspaceIds = await Promise.all(sessions.map(async (session) => {
+      assert.ok(session && session !== "link-required");
+      return (await sessionContext(session.token))?.workspace.id;
+    }));
+    assert.ok(workspaceIds[0]);
+    assert.equal(workspaceIds[0], workspaceIds[1]);
+    assert.notEqual(workspaceIds[0], existing.workspaceId);
+  } finally {
+    await resetDatabase();
+    await closeDatabaseForTests();
+  }
+});
 
 test("Phase 1 keeps durable private state scoped to the authenticated workspace", async () => {
   process.env.AUTH_SIGNUP_MODE = "open";

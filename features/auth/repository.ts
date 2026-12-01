@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { TransactionSql } from "postgres";
 import { db } from "@/lib/db/client";
 import type { SessionContext } from "./contracts";
 import { signupMode } from "./contracts";
+import { hashPassword } from "./password";
 
 const SESSION_DAYS = 30;
 
@@ -41,6 +43,93 @@ export async function signupAvailable(): Promise<boolean> {
   return signupMode(process.env.AUTH_SIGNUP_MODE) !== "disabled";
 }
 
+export async function createPmailSession(
+  identity: { subject: string; email: string },
+  currentUserId: string | null,
+  maxAgeSeconds: number,
+): Promise<{ token: string } | "link-required" | null> {
+  const email = normalizedEmail(identity.email);
+  return db().begin(async (transaction) => {
+    await transaction`SELECT pg_advisory_xact_lock(hashtext('principles.signup'))`;
+    const rows = await transaction`
+      SELECT id, email_normalized, status, pmail_subject
+      FROM users WHERE pmail_subject = ${identity.subject} OR email_normalized = ${email}
+      FOR UPDATE
+    `;
+    const user = rows[0];
+    if (rows.length > 1) return null;
+    let userId: string;
+    if (user) {
+      userId = String(user.id);
+      if (user.status !== "active" || user.email_normalized !== email || (currentUserId && currentUserId !== userId)) return null;
+      if (user.pmail_subject === null) {
+        if (!currentUserId) return "link-required";
+        await transaction`
+          UPDATE users SET pmail_subject = ${identity.subject},
+            email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
+          WHERE id = ${userId}::uuid
+        `;
+      } else if (user.pmail_subject !== identity.subject) {
+        return null;
+      }
+    } else {
+      if (currentUserId || signupMode(process.env.AUTH_SIGNUP_MODE) === "disabled") return null;
+      const unusablePassword = await hashPassword(randomBytes(32).toString("base64url"));
+      const created = await transaction`
+        INSERT INTO users (email, email_normalized, password_hash, email_verified_at, pmail_subject)
+        VALUES (${email}, ${email}, ${unusablePassword}, now(), ${identity.subject})
+        RETURNING id
+      `;
+      userId = String(created[0].id);
+      await initializePersonalWorkspace(transaction, userId);
+    }
+
+    const token = createOpaqueToken();
+    const expiresAt = new Date(Date.now() + maxAgeSeconds * 1000);
+    await transaction`
+      INSERT INTO sessions (user_id, token_hash, expires_at)
+      VALUES (${userId}::uuid, ${token.hash}, ${expiresAt})
+    `;
+    return { token: token.value };
+  });
+}
+
+async function initializePersonalWorkspace(transaction: TransactionSql, userId: string): Promise<string> {
+  const workspaces = await transaction`
+    INSERT INTO workspaces (kind, name, created_by_user_id)
+    VALUES ('personal', 'Personal', ${userId}::uuid)
+    RETURNING id
+  `;
+  const workspaceId = String(workspaces[0]?.id);
+
+  await transaction`
+    INSERT INTO workspace_memberships (workspace_id, user_id, role)
+    VALUES (${workspaceId}::uuid, ${userId}::uuid, 'owner')
+  `;
+
+  for (const datasetId of configuredBootstrapDatasets()) {
+    await transaction`
+      INSERT INTO workspace_evidence_sources (workspace_id, provider, external_id)
+      VALUES (${workspaceId}::uuid, 'ragflow', ${datasetId})
+      ON CONFLICT DO NOTHING
+    `;
+  }
+
+  await transaction`
+    INSERT INTO activity_events (
+      workspace_id, actor_user_id, event_type, subject_type, subject_id
+    ) VALUES (
+      ${workspaceId}::uuid,
+      ${userId}::uuid,
+      'workspace.created',
+      'workspace',
+      ${workspaceId}::uuid
+    )
+  `;
+
+  return workspaceId;
+}
+
 export async function createAccount(input: {
   email: string;
   passwordHash: string;
@@ -62,39 +151,7 @@ export async function createAccount(input: {
       `;
       const userId = String(users[0]?.id);
 
-      const workspaces = await transaction`
-        INSERT INTO workspaces (kind, name, created_by_user_id)
-        VALUES ('personal', 'Personal', ${userId}::uuid)
-        RETURNING id
-      `;
-      const workspaceId = String(workspaces[0]?.id);
-
-      await transaction`
-        INSERT INTO workspace_memberships (workspace_id, user_id, role)
-        VALUES (${workspaceId}::uuid, ${userId}::uuid, 'owner')
-      `;
-
-      for (const datasetId of configuredBootstrapDatasets()) {
-        await transaction`
-          INSERT INTO workspace_evidence_sources (workspace_id, provider, external_id)
-          VALUES (${workspaceId}::uuid, 'ragflow', ${datasetId})
-          ON CONFLICT DO NOTHING
-        `;
-      }
-
-      await transaction`
-        INSERT INTO activity_events (
-          workspace_id, actor_user_id, event_type, subject_type, subject_id
-        ) VALUES (
-          ${workspaceId}::uuid,
-          ${userId}::uuid,
-          'workspace.created',
-          'workspace',
-          ${workspaceId}::uuid
-        )
-      `;
-
-      return { userId, workspaceId };
+      return { userId, workspaceId: await initializePersonalWorkspace(transaction, userId) };
     });
   } catch (error) {
     if (error instanceof SignupClosedError) {
