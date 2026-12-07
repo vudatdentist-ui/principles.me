@@ -54,11 +54,14 @@ function median(values: readonly number[]): number | null {
 function firstTime(
   events: readonly ProductEvent[],
   eventTypes: readonly string[],
+  notBefore: number | null = Number.NEGATIVE_INFINITY,
 ): number | null {
+  if (notBefore === null) return null;
   const wanted = new Set(eventTypes);
   for (const event of events) {
     if (wanted.has(event.eventType)) {
-      return new Date(event.happenedAt).getTime();
+      const time = new Date(event.happenedAt).getTime();
+      if (time >= notBefore) return time;
     }
   }
   return null;
@@ -98,32 +101,24 @@ export function summarizeProductEvents(
 
   for (const events of byWorkspace.values()) {
     const created = firstTime(events, ["workspace.created"]);
-    const goal = firstTime(events, ["goal.chosen"]);
-    const reality = firstTime(events, ["reality.observed"]);
-    const problem = firstTime(events, ["problem.recognized"]);
+    const goal = firstTime(events, ["goal.chosen"], created);
+    const reality = firstTime(events, ["reality.observed"], goal);
+    const activationProblem = firstTime(events, ["problem.recognized"], reality);
+    const firstProblem = firstTime(events, ["problem.recognized"], created);
     const outcomeReview = firstTime(events, ["outcome.reviewed"]);
-    const principle = firstTime(events, [
-      "principle.accepted",
-      "principle.revised",
-    ]);
 
-    const activated =
-      created !== null &&
-      goal !== null &&
-      reality !== null &&
-      problem !== null &&
-      created <= goal &&
-      goal <= reality &&
-      reality <= problem;
-    if (activated) {
+    if (activationProblem !== null) {
       activatedWorkspaces += 1;
     }
-    if (created !== null && problem !== null && problem >= created) {
-      timeToFirstProblemSeconds.push((problem - created) / 1000);
+    if (created !== null && firstProblem !== null) {
+      timeToFirstProblemSeconds.push((firstProblem - created) / 1000);
     }
     if (outcomeReview !== null) {
       workspacesWithOutcomeReview += 1;
-      if (principle !== null && principle >= outcomeReview) {
+      if (events.some((event) =>
+        (event.eventType === "principle.accepted" || event.eventType === "principle.revised") &&
+        new Date(event.happenedAt).getTime() > outcomeReview
+      )) {
         fullLearningLoops += 1;
       }
     }
