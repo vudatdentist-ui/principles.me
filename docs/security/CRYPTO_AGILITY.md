@@ -19,4 +19,6 @@ Baseline observed 2026-12-07 against deployed commit `68d734f973a4cbf12f82d70bee
 
 A follow-up on 2026-12-07 verified TLS 1.3 with both a hybrid-only and a classical-only client at the public endpoint and directly at the configured VPS origin. Both peers presented a valid certificate for `principles.me`. The hybrid runs negotiated `X25519MLKEM768`. Edge handshake authentication used ECDSA and direct origin authentication used RSA-PSS. The direct probe demonstrates origin capability. Actual Cloudflare-to-origin negotiation, Pmail/provider transport and independent backup recovery remain separate evidence obligations.
 
+On the same day, an operator SSH connection to the VPS negotiated `curve25519-sha256` with an Ed25519 host key. OpenSSH 10.2, with the pinned host key enforced, successfully negotiated the VPS's offered `sntrup761x25519-sha512@openssh.com` when explicitly selected. The server did not offer `mlkem768x25519-sha256`. This establishes VPS compatibility with one hybrid SSH profile. Measure the actual GitHub deploy client's handshake and verify an isolated deployment before enforcing a new KEX profile.
+
 References: [NIST NCCoE migration project](https://pages.nist.gov/nccoe-migration-post-quantum-cryptography/), [Cloudflare origin key agreement and signatures](https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-to-origin/).
