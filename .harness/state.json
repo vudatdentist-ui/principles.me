@@ -3,8 +3,8 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-H05",
-  "next_action": "Verify ordered event matching and run the aggregate report against the deployed schema.",
+  "selected_task": "PRI-H06",
+  "next_action": "Verify the Shared Library canary in CI and independently on the exact deployed release.",
   "blockers": [
     "Current product-learning results and Phase 6 acceptance remain to be verified."
   ],
@@ -128,6 +128,22 @@
       ],
       "depends_on": [],
       "approval": "Owner's 2026-12-07 Phase 6 goal requests completion of the product roadmap, including product-learning evidence.",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "PRI-H06",
+      "goal": "Require the release canary to prove the current Shared Library works",
+      "status": "IMPLEMENTED",
+      "scope": ["scripts/smoke-production.mjs", "tests/integration/production-smoke.test.ts"],
+      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "release"],
+      "acceptance": [
+        "Unauthenticated requests cannot run the Library query.",
+        "The canary requires a nonempty catalog and an authenticated books-only answer with a link to real retrieved book evidence.",
+        "Existing legacy streaming answer and Pmail authorization checks still run."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-07 Phase 6 goal requests exact production verification and reliable agent operations.",
       "evidence": [],
       "blockers": []
     }

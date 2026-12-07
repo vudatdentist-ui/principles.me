@@ -8,20 +8,32 @@ if (!baseUrl) {
 const controller = new AbortController();
 const timeout = setTimeout(
   () => controller.abort(new DOMException("Smoke timed out", "TimeoutError")),
-  90_000
+  150_000
 );
 
-async function ask(cookie) {
-  return fetch(`${baseUrl}/api/ask`, {
-    body: JSON.stringify({
-      question: "Summarize what the knowledge base says about making better decisions.",
-    }),
+function post(path, cookie, payload) {
+  return fetch(baseUrl + path, {
+    body: JSON.stringify(payload),
     headers: {
       ...(cookie ? { cookie } : {}),
       "content-type": "application/json",
     },
     method: "POST",
     signal: controller.signal,
+  });
+}
+
+function ask(cookie) {
+  return post("/api/ask", cookie, {
+    question: "Summarize what the knowledge base says about making better decisions.",
+  });
+}
+
+function askLibrary(cookie) {
+  return post("/api/library", cookie, {
+    query: "What can I do to make better decisions when the outcome is uncertain?",
+    locale: "en",
+    includeExternal: false,
   });
 }
 
@@ -39,6 +51,10 @@ try {
     throw new Error(
       `Unauthenticated ask returned ${unauthenticated.status}; expected 401.`
     );
+  }
+  const unauthenticatedLibrary = await askLibrary("");
+  if (unauthenticatedLibrary.status !== 401) {
+    throw new Error(`Unauthenticated Library returned ${unauthenticatedLibrary.status}; expected 401.`);
   }
   console.log("AUTH_BOUNDARY_SMOKE=1");
 
@@ -84,8 +100,9 @@ try {
   const catalog = await fetch(`${baseUrl}/api/library`, {
     headers: { cookie }, cache: "no-store", signal: controller.signal,
   });
-  if (!catalog.ok || !Array.isArray((await catalog.json()).books)) {
-    throw new Error("Could not read the shared library.");
+  const books = catalog.ok ? (await catalog.json()).books : null;
+  if (!Array.isArray(books) || !books.some((title) => typeof title === "string" && title.trim())) {
+    throw new Error("Could not read a nonempty shared Library catalog.");
   }
   for (const path of ["/knowledge", "/reflection", "/principles", "/practice", "/practice?mode=pair"]) {
     const page = await fetch(baseUrl + path, { headers: { cookie }, signal: controller.signal, redirect: "error" });
@@ -93,6 +110,22 @@ try {
     await page.arrayBuffer();
   }
   console.log("WORKBENCH_PAGES_SMOKE=1");
+
+  const libraryAnswer = await askLibrary(cookie);
+  if (!libraryAnswer.ok) {
+    throw new Error(`Shared Library answer returned HTTP ${libraryAnswer.status}.`);
+  }
+  const { answer, references } = await libraryAnswer.json();
+  const bookKeys = new Set((Array.isArray(references) ? references : [])
+    .filter((ref) => ref?.sourceType === "shared_library" && typeof ref.key === "string" &&
+      typeof ref.snippet === "string" && ref.snippet.trim())
+    .map((ref) => ref.key));
+  if (typeof answer?.summary !== "string" || !answer.summary.trim() ||
+    !Array.isArray(answer.points) || !answer.points.some((point) =>
+      Array.isArray(point?.sources) && point.sources.some((key) => bookKeys.has(key)))) {
+    throw new Error("Shared Library smoke did not return a cited book answer.");
+  }
+  console.log("SHARED_LIBRARY_ANSWER_SMOKE=1");
 
   const response = await ask(cookie);
   if (!response.ok) {
