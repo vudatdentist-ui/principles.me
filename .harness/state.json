@@ -3,8 +3,8 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "b32c4d4d2cf4356d92415a8cda1faa3c55f32bd7",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-A02",
-  "next_action": "Verify the runtime probe on the configured gateway and recover the general-use model with its own scoped credential.",
+  "selected_task": "PRI-A03",
+  "next_action": "Verify distinct GitHub status contexts and test owner-controlled release protections on an isolated branch.",
   "blockers": [
     "Cloudflare-to-origin live negotiation, off-host backup and independently governed agent write access remain unverified.",
     "The current private LiteLLM configuration only offers the owner-specific model; the general-use route needs a separately authorized model and credential."
@@ -182,6 +182,21 @@
         "A live readiness response must report the operator-supplied full release SHA when requested.",
         "Library stage logs contain only a stage identifier, status and elapsed time without changing provider behavior or stored data.",
         "Document Rust and crypto decisions from observed runtime evidence and identify verification still required."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-07 long-term architecture goal.",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "PRI-A03",
+      "goal": "Give release policy distinct check identities and limit deployment status permissions",
+      "status": "IMPLEMENTED",
+      "scope": [".github/workflows/", "docs/harness/OPERATING.md"],
+      "checks": ["quality", "release"],
+      "acceptance": [
+        "Foundation, Harness, Lint, UI audit and Playwright publish unique PR status contexts.",
+        "The verification job receives read-only permissions and only the production deployment job may publish commit deployment statuses."
       ],
       "depends_on": [],
       "approval": "Owner's 2026-12-07 long-term architecture goal.",

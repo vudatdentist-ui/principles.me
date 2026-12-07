@@ -40,6 +40,10 @@ The schedule is read-only after merge to the default branch. Health probes are o
 
 ## Owner activation checklist (not executed by this change)
 
+The PR checks have distinct status contexts: **Principles Foundation**, **Principles Agent Harness**, **Principles UI audit**, **Principles Playwright**, **Principles Lint**, and **Dependency audit**. Verify each context and its GitHub App from an actual PR check run before configuring an owner-controlled ruleset. Code scanning has a separate GitHub CodeQL policy. Status checks and workflow provenance are separate controls: a contributor who can edit a workflow must not be able to replace its required check without owner review.
+
+On 2026-12-07, GitHub rejected a fast-forward direct push to an isolated test branch with `GH013`, citing both the pull-request requirement and the missing **Principles Foundation** check pinned to the GitHub Actions app. The ref stayed at its original commit. The rehearsal branch and rule were removed. Observe the named check on a real PR and verify the allowed merge path before enforcing it on `main`.
+
 1. Merge via existing gates; ensure the harness check is required and controlled independently of the agent's write authority.
 2. Configure an isolated agent runtime with short-lived per-repo credentials, limited tools/budget, network policy and auditable task authorization.
 3. Wire authenticated, trusted CI evidence and independent review to the release gate. Test negative cases and policy-tampering rejection.
