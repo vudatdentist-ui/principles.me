@@ -1,19 +1,38 @@
 {
   "version": 5,
   "repository": "vudatdentist-ui/principles.me",
-  "baseline_sha": "b32c4d4d2cf4356d92415a8cda1faa3c55f32bd7",
+  "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-A02",
-  "next_action": "Verify the runtime probe on the configured gateway and recover the general-use model with its own scoped credential.",
+  "selected_task": "PRI-R01",
+  "next_action": "Verify the rollback release. Await owner direction before resuming the cancelled optimization.",
   "blockers": [
-    "Cloudflare-to-origin live negotiation, off-host backup and independently governed agent write access remain unverified.",
-    "The current private LiteLLM configuration only offers the owner-specific model; the general-use route needs a separately authorized model and credential."
+    "Current product-learning results and Phase 6 acceptance remain to be verified."
   ],
   "tasks": [
     {
+      "id": "PRI-R01",
+      "goal": "Revert the recent long-term optimization changes from PRs #101 and #102",
+      "status": "IMPLEMENTED",
+      "scope": [
+        "Dockerfile",
+        "features/evidence/library-answer.ts",
+        "scripts/probe-primary-model.mjs",
+        "tests/integration/primary-model-probe.test.ts"
+      ],
+      "checks": ["quality", "secrets", "typecheck", "unit", "build", "integration", "release"],
+      "acceptance": [
+        "The source tree matches b32c4d4d2cf4356d92415a8cda1faa3c55f32bd7 except for this rollback record.",
+        "The normal release pipeline deploys the rollback and verifies production health and Shared Library retrieval."
+      ],
+      "depends_on": [],
+      "approval": "Owner requested removal of the recent optimization work in the 2026-12-07 Codex chat.",
+      "evidence": [],
+      "blockers": []
+    },
+    {
       "id": "PRI-H01",
       "goal": "Reconcile Phase 6 verification and closeout",
-      "status": "DEFERRED",
+      "status": "PROPOSED",
       "scope": [
         "docs/",
         "tests/",
@@ -38,7 +57,7 @@
     {
       "id": "PRI-H02",
       "goal": "Close an approved Phase 6 reliability gap",
-      "status": "DEFERRED",
+      "status": "PROPOSED",
       "scope": [
         "app/",
         "features/",
@@ -171,38 +190,6 @@
       "approval": "Owner's 2026-12-07 Phase 6 goal requests the full current product contract.",
       "evidence": [],
       "blockers": []
-    },
-    {
-      "id": "PRI-A01",
-      "goal": "Verify exact production releases and profile Library provider stages before runtime changes",
-      "status": "IMPLEMENTED",
-      "scope": ["features/evidence/library-answer.ts", "docs/engineering/ARCHITECTURE_EVOLUTION.md", "docs/security/CRYPTO_AGILITY.md"],
-      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "release"],
-      "acceptance": [
-        "A live readiness response must report the operator-supplied full release SHA when requested.",
-        "Library stage logs contain only a stage identifier, status and elapsed time without changing provider behavior or stored data.",
-        "Document Rust and crypto decisions from observed runtime evidence and identify verification still required."
-      ],
-      "depends_on": [],
-      "approval": "Owner's 2026-12-07 long-term architecture goal.",
-      "evidence": [],
-      "blockers": []
-    },
-    {
-      "id": "PRI-A02",
-      "goal": "Expose general primary-provider health without relying on successful fallback",
-      "status": "IMPLEMENTED",
-      "scope": ["Dockerfile", "scripts/probe-primary-model.mjs", "tests/integration/primary-model-probe.test.ts"],
-      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "release"],
-      "acceptance": [
-        "A synthetic structured request uses only the general model route and produces a redacted process result.",
-        "An upstream error, redirected endpoint or invalid structured response fails the probe.",
-        "The runtime probe exists in the shipped image and stays independent of application readiness."
-      ],
-      "depends_on": [],
-      "approval": "Owner's 2026-12-07 long-term architecture goal.",
-      "evidence": [],
-      "blockers": []
     }
   ],
   "crypto_inventory": [
@@ -217,12 +204,6 @@
       "status": "UNKNOWN",
       "algorithm": null,
       "evidence": []
-    },
-    {
-      "boundary": "Direct VPS TLS capability (not the Cloudflare-to-origin connection)",
-      "status": "VERIFIED",
-      "algorithm": "TLS 1.3 X25519MLKEM768 and X25519; RSA-PSS SHA-256 handshake authentication",
-      "evidence": ["docs/security/CRYPTO_AGILITY.md"]
     },
     {
       "boundary": "Private journal/organization data and backups",

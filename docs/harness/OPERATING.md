@@ -19,7 +19,6 @@ This is a working control-plane foundation, not a claim that an AI agent is runn
     python .harness/harness.py gate --base <full-base-commit-SHA>
     python .harness/harness.py run --task <approved-selected-task-ID>
     python .harness/harness.py monitor
-    python .harness/harness.py monitor --probe --expected-sha <full-merged-commit-SHA>
     python .harness/harness.py recovery
 
 Run local checks only in a disposable, clean, unprivileged checkout with dependencies installed. The runner does not use a shell, strips inherited secret environment variables, limits runtime and reports only exit status/output digest, not raw output. Commands execute repository code; a separate sandbox and egress policy are still necessary. Manual checks remain NOT_RUN until proven separately. Retain trusted CI artifacts/logs outside the state file; record their references, exact tested SHA and acceptance evidence. The digest is not a signature or proof of independent execution.
@@ -31,10 +30,6 @@ Update .harness/state.json alongside the canonical accepted work item. Use task 
 The gate checks changed non-document application paths against selected scope and requires a state change. It classifies harness, workflow, auth, data and deploy paths for independent review. This does not automatically prove dependency direction, security, test quality, approval authenticity or release safety. Use existing architecture/security tests and trusted review. On protected path changes, block unattended merge outside this workflow.
 
 ## Monitoring and recovery
-
-An application can be healthy while the general-use primary model is degraded. Use the [primary model probe and recovery procedure](../engineering/PROVIDER_ROUTE_DIAGNOSTICS.md) from the app container before changing provider routing.
-
-After a deploy, pass the expected merge SHA from GitHub to the live monitor. A healthy response from a different version fails the check. Never infer the expected SHA from the public response. The scheduled health check verifies the readiness body without assuming that every commit to main has finished deploying.
 
 The schedule is read-only after merge to the default branch. Health probes are only configured public HTTPS endpoints; no credentials, redirects, arbitrary URLs or response-body logging. HTTP success is not complete product health. Missing probes are reported as unconfigured, not green. Investigate failed checks using existing runbooks; no automated production mutation. Review stale state and crypto inventory periodically; classify TLS, storage/backup, identity/signatures and external dependencies, record algorithm/key lifecycle and exact evidence before marking VERIFIED. Use established crypto providers and independent review; do not self-implement PQC. Keep secrets/PII out of state, agent prompts, evidence and logs.
 
