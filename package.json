@@ -21,7 +21,7 @@
     "test": "pnpm test:unit && pnpm test:integration"
   },
   "dependencies": {
-    "next": "16.4.1",
+    "next": "16.4.5",
     "postgres": "^3.4.7",
     "react": "19.2.7",
     "react-dom": "19.2.7",
