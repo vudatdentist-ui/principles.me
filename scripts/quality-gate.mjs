@@ -14,8 +14,8 @@ function requireCondition(condition, message) {
 }
 
 const agents = read("AGENTS.md");
-const roadmap = read("ROADMAP.md");
 const context = read("PROJECT_CONTEXT.md");
+const shell = read("features/shell/app-shell.tsx");
 const analytics = read("features/analytics/product-insights.ts");
 const exportRoute = read("app/api/account/export/route.ts");
 const deleteRoute = read("app/api/account/delete/route.ts");
@@ -23,9 +23,17 @@ const logger = read("lib/observability/logger.ts");
 
 requireCondition(agents.split(/\r?\n/).length <= 180, "AGENTS.md must remain a map, not an encyclopedia.");
 requireCondition(agents.includes("CURRENT SOURCE OF TRUTH"), "AGENTS.md must identify current source of truth.");
-requireCondition(roadmap.includes("Phase 6"), "ROADMAP.md must describe the current Phase 6 boundary.");
-requireCondition(!roadmap.includes("No Phase 6 or other next major phase is implied"), "ROADMAP.md contains retired pre-Phase-6 guidance.");
-requireCondition(context.includes("Product Recenter / Evolution Engine"), "PROJECT_CONTEXT.md must identify the current product phase.");
+const [, currentProduct] = context.match(/^## Current product direction\s*\n([\s\S]*?)(?=^## )/m) ?? [];
+requireCondition(currentProduct, "PROJECT_CONTEXT.md must describe current product direction.");
+const [, tabs] = shell.match(/^const tabs[^\n]*= \[\s*\n([\s\S]*?)^\];/m) ?? [];
+const routes = Array.from((tabs ?? "").matchAll(/href: "(\/[^"]+)"/g), ([, route]) => route);
+requireCondition(routes.length > 0, "Could not read primary routes from features/shell/app-shell.tsx.");
+for (const route of routes) {
+  requireCondition(
+    currentProduct.includes(`\`${route}\``),
+    `PROJECT_CONTEXT.md must describe primary route ${route} in Current product direction.`,
+  );
+}
 
 for (const forbidden of ["content", "statement", "learning", "surprise", "rule", "email", "metadata"]) {
   const selectPattern = new RegExp(`SELECT[^;]*\\b${forbidden}\\b`, "is");

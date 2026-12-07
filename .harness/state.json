@@ -14,7 +14,7 @@
       "id": "PRI-F01",
       "goal": "Establish verifiable operating boundaries for the current workbench",
       "status": "IMPLEMENTED",
-      "scope": [".harness/", ".github/workflows/deploy-production.yml", "docs/", "AGENTS.md", "PROJECT_CONTEXT.md"],
+      "scope": [".harness/", ".github/workflows/deploy-production.yml", "scripts/quality-gate.mjs", "docs/", "AGENTS.md", "PROJECT_CONTEXT.md"],
       "checks": ["quality", "secrets", "integration", "release"],
       "acceptance": [
         "The harness reflects the active product, reports edge and direct-origin TLS separately, and records what remains unknown.",
