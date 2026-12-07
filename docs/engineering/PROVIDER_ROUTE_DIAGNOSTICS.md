@@ -15,6 +15,8 @@ On release `2cda26d2b556f034ad6a20fbe77a9fddcd530c23`, the exact-SHA monitor and
 
 ## Verify a recovery without exposing prompts or credentials
 
+From the deployment host run `docker exec principles-web node scripts/probe-primary-model.mjs`. It uses the service's configured general-use route. It sends one synthetic structured request, uses no fallback, and returns a nonzero exit code on failure. It logs only status, HTTP status and elapsed time. Keep it separate from readiness and deploy canaries so an outage of one provider does not block releases while the approved fallback works.
+
 1. Confirm the exact deployed SHA. From the app container, record only the HTTP status and normalized error category for the configured model list and a minimal synthetic response. Check the expected model is listed and the response contains output.
 2. Check private gateway liveliness separately from authenticated inference. If the general app credential depends on gateway storage, verify that storage and role mapping before switching URLs. Keep the owner-only credential scoped to the owner workflow.
 3. Exercise an ordinary signed-in account and the owner account separately. Verify which provider actually answered and confirm the configured fallback with a fixture that simulates primary failure. Keep credentials and raw provider responses out of logs, handoffs and tickets.
