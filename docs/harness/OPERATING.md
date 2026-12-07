@@ -32,8 +32,6 @@ The gate checks changed non-document application paths against selected scope an
 
 ## Monitoring and recovery
 
-An application can be healthy while the general-use primary model is degraded. Use the [primary model probe and recovery procedure](../engineering/PROVIDER_ROUTE_DIAGNOSTICS.md) from the app container before changing provider routing.
-
 After a deploy, pass the expected merge SHA from GitHub to the live monitor. A healthy response from a different version fails the check. Never infer the expected SHA from the public response. The scheduled health check verifies the readiness body without assuming that every commit to main has finished deploying.
 
 The schedule is read-only after merge to the default branch. Health probes are only configured public HTTPS endpoints; no credentials, redirects, arbitrary URLs or response-body logging. HTTP success is not complete product health. Missing probes are reported as unconfigured, not green. Investigate failed checks using existing runbooks; no automated production mutation. Review stale state and crypto inventory periodically; classify TLS, storage/backup, identity/signatures and external dependencies, record algorithm/key lifecycle and exact evidence before marking VERIFIED. Use established crypto providers and independent review; do not self-implement PQC. Keep secrets/PII out of state, agent prompts, evidence and logs.
