@@ -116,6 +116,7 @@ export function LearningRecenter({
   const [rationale, setRationale] = useState("");
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [insufficientReflectionId, setInsufficientReflectionId] = useState<string | null>(null);
 
   const activePatterns = learning.patterns.filter(
     (pattern) => pattern.lifecycleState !== "retired",
@@ -314,10 +315,15 @@ export function LearningRecenter({
 
   async function distill(reflectionId: string) {
     await run(`distill:${reflectionId}`, async () => {
-      await jsonRequest("/api/people/principles/propose", {
+      setInsufficientReflectionId(null);
+      const result = await jsonRequest<{ outcome?: "insufficient_evidence" }>("/api/people/principles/propose", {
         body: JSON.stringify({ reflectionId }),
         method: "POST",
       });
+      if (result.outcome === "insufficient_evidence") {
+        setInsufficientReflectionId(reflectionId);
+        return;
+      }
       await refreshAll();
     });
   }
@@ -826,6 +832,7 @@ export function LearningRecenter({
                 return (
                   <ReflectionEntry
                     key={reflection.id}
+                    insufficientEvidence={insufficientReflectionId === reflection.id}
                     linkedPrinciple={linked ?? null}
                     onOpenPrinciple={(id) => {
                       setPrincipleQuery("");
@@ -1056,6 +1063,7 @@ function PrincipleEntry({
 function ReflectionEntry({
   onOpenPrinciple,
   goal,
+  insufficientEvidence,
   problem,
   linkedPrinciple,
   onDistill,
@@ -1064,6 +1072,7 @@ function ReflectionEntry({
 }: {
   onOpenPrinciple: (id: string) => void;
   goal?: string;
+  insufficientEvidence: boolean;
   problem?: string;
   linkedPrinciple: ClientPrincipleRecord | null;
   onDistill: () => void;
@@ -1102,6 +1111,9 @@ function ReflectionEntry({
           {working ? t("Distilling…") : t("Distill principle")}
         </button>
       )}
+      {insufficientEvidence && !linkedPrinciple ? (
+        <p role="status"><T>This reflection needs more evidence before it can support a principle.</T></p>
+      ) : null}
     </article>
   );
 }

@@ -27,7 +27,7 @@ export async function POST(request: Request): Promise<Response> {
       context.workspace.id,
       parsed.data.reflectionId
     );
-    if (!reflection?.goalId || !reflection.problemId) {
+    if (reflection?.status !== "completed" || !reflection.goalId || !reflection.problemId) {
       return Response.json({ error: "Reflection context was not found." }, { status: 404 });
     }
     const [goal, problem] = await Promise.all([
@@ -47,6 +47,9 @@ export async function POST(request: Request): Promise<Response> {
       reflection,
       signal: request.signal,
     });
+    if ("kind" in proposal) {
+      return Response.json({ outcome: proposal.kind, principle: null });
+    }
     const principle = await persistAiPrincipleCandidate({
       confidence: proposal.confidence,
       evidenceIds: problem.evidenceIds,

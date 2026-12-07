@@ -119,6 +119,9 @@ function completionFor(body) {
     return learningPattern(user);
   }
   if (system.includes("Reflect capability")) {
+    if (JSON.parse(user || "{}").reflection?.learning === "I do not have enough observations yet.") {
+      return { kind: "insufficient_evidence" };
+    }
     return {
       confidence: 0.72,
       rationale: "Repeated waiting is evidence that decision ownership is not explicit enough.",

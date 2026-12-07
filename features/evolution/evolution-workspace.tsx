@@ -68,6 +68,7 @@ export function EvolutionWorkspace({
   const operationPending = useRef(false);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [insufficientReflectionId, setInsufficientReflectionId] = useState<string | null>(null);
 
   const [goalDraft, setGoalDraft] = useState<GoalDraft>(emptyGoal);
   const [goalDiscovery, setGoalDiscovery] =
@@ -328,12 +329,18 @@ export function EvolutionWorkspace({
   }
 
   async function proposePrinciple() {
-    if (!state.reflection) return;
+    const reflection = state.reflection;
+    if (!reflection) return;
     await run("principle", async () => {
-      await jsonRequest("/api/people/principles/propose", {
-        body: JSON.stringify({ reflectionId: state.reflection?.id }),
+      setInsufficientReflectionId(null);
+      const result = await jsonRequest<{ outcome?: "insufficient_evidence" }>("/api/people/principles/propose", {
+        body: JSON.stringify({ reflectionId: reflection.id }),
         method: "POST",
       });
+      if (result.outcome === "insufficient_evidence") {
+        setInsufficientReflectionId(reflection.id);
+        return;
+      }
       await refresh();
     });
   }
@@ -788,6 +795,9 @@ export function EvolutionWorkspace({
           >
             {working === "principle" ? t("Distilling…") : t("Distill a principle")}
           </button>
+          {state.reflection && insufficientReflectionId === state.reflection.id ? (
+            <p role="status"><T>This reflection needs more evidence before it can support a principle.</T></p>
+          ) : null}
           <a className={styles.textLink} href="/learning">
             <T>Principles library →</T>
           </a>
