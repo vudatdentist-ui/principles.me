@@ -3,10 +3,11 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "b32c4d4d2cf4356d92415a8cda1faa3c55f32bd7",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-A01",
-  "next_action": "Run exact-head CI and verify the merged release and metadata-only Library stage timings.",
+  "selected_task": "PRI-A02",
+  "next_action": "Verify the runtime probe on the configured gateway and recover the general-use model with its own scoped credential.",
   "blockers": [
-    "Cloudflare-to-origin live negotiation, off-host backup and independently governed agent write access remain unverified."
+    "Cloudflare-to-origin live negotiation, off-host backup and independently governed agent write access remain unverified.",
+    "The current private LiteLLM configuration only offers the owner-specific model; the general-use route needs a separately authorized model and credential."
   ],
   "tasks": [
     {
@@ -181,6 +182,22 @@
         "A live readiness response must report the operator-supplied full release SHA when requested.",
         "Library stage logs contain only a stage identifier, status and elapsed time without changing provider behavior or stored data.",
         "Document Rust and crypto decisions from observed runtime evidence and identify verification still required."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-07 long-term architecture goal.",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "PRI-A02",
+      "goal": "Expose general primary-provider health without relying on successful fallback",
+      "status": "IMPLEMENTED",
+      "scope": ["Dockerfile", "scripts/probe-primary-model.mjs", "tests/integration/primary-model-probe.test.ts"],
+      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "release"],
+      "acceptance": [
+        "A synthetic structured request uses only the general model route and produces a redacted process result.",
+        "An upstream error, redirected endpoint or invalid structured response fails the probe.",
+        "The runtime probe exists in the shipped image and stays independent of application readiness."
       ],
       "depends_on": [],
       "approval": "Owner's 2026-12-07 long-term architecture goal.",
