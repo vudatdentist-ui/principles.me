@@ -24,8 +24,10 @@ Help people and organizations evolve through observed Reality, meaningful Proble
 ROADMAP and older phase descriptions may predate the current entry/navigation surfaces. Resolve using current product context and code, and update canonical docs only with evidence/accepted intent. No new product scope is approved here.
 
 ## Current handoff
-- Active task: no new product task selected. Next action: reconcile current HEAD and exact-SHA release evidence with Phase 6 closeout; choose an approved remaining gap or owner request.
-- Unknowns: live deployed SHA, latest CI and actual product-learning results not verified during this update.
+- Active task: `PRI-H03`. The UI audit reproduced a Library 503 when the primary model put a citation ID in prose and the fallback provider was unavailable. The retry now preserves the structured-output failure in this case. The real-PostgreSQL regression explicitly exercises both providers. [Failing baseline](https://github.com/vudatdentist-ui/principles.me/actions/runs/47798279064/job/146557462391).
+- Release baseline: the public readiness endpoint returned `68d734f973a4cbf12f82d70beea52556b55c98b4` on 2026-12-07, matching upstream `main`. Database, schema and Library configuration reported ready. [Baseline release](https://github.com/vudatdentist-ui/principles.me/actions/runs/46707011064).
+- Review scope: medium risk, AI provider failure handling. The original citation validator and abort behavior still apply, and the private Practice access checks run against PostgreSQL. Verify UI audit, Playwright, Foundation and Security at the new PR head before merge, then verify the new merged SHA in production.
+- Remaining Phase 6 evidence: reconcile the current navigation and workbench with the published acceptance contract, verify product-learning results and recovery readiness, and record the crypto inventory.
 - Validation: follow AGENTS and review protocol (quality, secrets, typecheck, unit, real PostgreSQL integration, restore, build, lint and Playwright as applicable). Verify authorization/privacy negative paths and browser behavior. Never send private text to public search or analytics.
 - Main is production release source. Do not merge or dispatch merely to validate harness documentation without existing gates and authorization.
 
