@@ -1,0 +1,95 @@
+{
+  "version": 5,
+  "repository": "vudatdentist-ui/principles.me",
+  "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
+  "reviewed_at": "2026-12-07",
+  "selected_task": null,
+  "next_action": "Reconcile Phase 6 closeout with current code, live exact-SHA evidence and accepted owner request; no Phase 7.",
+  "blockers": [
+    "Current deployment and product-learning results not independently verified."
+  ],
+  "tasks": [
+    {
+      "id": "PRI-H01",
+      "goal": "Reconcile Phase 6 verification and closeout",
+      "status": "PROPOSED",
+      "scope": [
+        "docs/",
+        "tests/",
+        "scripts/"
+      ],
+      "checks": [
+        "quality",
+        "secrets",
+        "typecheck",
+        "unit",
+        "integration",
+        "release"
+      ],
+      "acceptance": [
+        "Current product context and accepted Phase 6 evidence agree; private text never reaches public search/logs."
+      ],
+      "depends_on": [],
+      "approval": null,
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "PRI-H02",
+      "goal": "Close an approved Phase 6 reliability gap",
+      "status": "PROPOSED",
+      "scope": [
+        "app/",
+        "features/",
+        "lib/",
+        "tests/",
+        "scripts/",
+        "docs/"
+      ],
+      "checks": [
+        "quality",
+        "secrets",
+        "typecheck",
+        "unit",
+        "build",
+        "integration",
+        "release"
+      ],
+      "acceptance": [
+        "Preserve evolution invariants and privacy; prove relevant real user journey."
+      ],
+      "depends_on": [
+        "PRI-H01"
+      ],
+      "approval": null,
+      "evidence": [],
+      "blockers": []
+    }
+  ],
+  "crypto_inventory": [
+    {
+      "boundary": "Browser/CDN/origin TLS",
+      "status": "UNKNOWN",
+      "algorithm": null,
+      "evidence": []
+    },
+    {
+      "boundary": "Private journal/organization data and backups",
+      "status": "UNKNOWN",
+      "algorithm": null,
+      "evidence": []
+    },
+    {
+      "boundary": "Auth sessions and SSO",
+      "status": "UNKNOWN",
+      "algorithm": null,
+      "evidence": []
+    },
+    {
+      "boundary": "AI/RAG provider connections and release signing",
+      "status": "UNKNOWN",
+      "algorithm": null,
+      "evidence": []
+    }
+  ]
+}

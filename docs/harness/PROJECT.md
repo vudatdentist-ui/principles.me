@@ -31,3 +31,7 @@ ROADMAP and older phase descriptions may predate the current entry/navigation su
 
 ## Maintain this handoff
 Update PROJECT_CONTEXT and ROADMAP for accepted product/phase changes; use linked current evidence rather than duplicating history. Record task ID/goal, scope, status, acceptance, exact command/result/SHA/evidence, blockers and one next action. Keep production and merge state separate.
+
+## Executable harness v2–v5
+
+Read [OPERATING.md](OPERATING.md), [project configuration](../../.harness/project.json) and [current machine-readable state](../../.harness/state.json). Run `python .harness/harness.py plan` and `validate` at the start of work. Keep state and canonical evidence current. Passing harness CI is not production authorization.
