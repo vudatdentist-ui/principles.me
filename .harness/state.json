@@ -1,0 +1,120 @@
+{
+  "version": 5,
+  "repository": "vudatdentist-ui/principles.me",
+  "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
+  "reviewed_at": "2026-12-07",
+  "selected_task": "PRI-H03",
+  "next_action": "Verify the Library retry fix against real PostgreSQL and rerun all PR checks before merging.",
+  "blockers": [
+    "Current product-learning results and Phase 6 acceptance remain to be verified."
+  ],
+  "tasks": [
+    {
+      "id": "PRI-H01",
+      "goal": "Reconcile Phase 6 verification and closeout",
+      "status": "PROPOSED",
+      "scope": [
+        "docs/",
+        "tests/",
+        "scripts/"
+      ],
+      "checks": [
+        "quality",
+        "secrets",
+        "typecheck",
+        "unit",
+        "integration",
+        "release"
+      ],
+      "acceptance": [
+        "Current product context and accepted Phase 6 evidence agree; private text never reaches public search/logs."
+      ],
+      "depends_on": [],
+      "approval": null,
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "PRI-H02",
+      "goal": "Close an approved Phase 6 reliability gap",
+      "status": "PROPOSED",
+      "scope": [
+        "app/",
+        "features/",
+        "lib/",
+        "tests/",
+        "scripts/",
+        "docs/"
+      ],
+      "checks": [
+        "quality",
+        "secrets",
+        "typecheck",
+        "unit",
+        "build",
+        "integration",
+        "release"
+      ],
+      "acceptance": [
+        "Preserve evolution invariants and privacy; prove relevant real user journey."
+      ],
+      "depends_on": [
+        "PRI-H01"
+      ],
+      "approval": null,
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "PRI-H03",
+      "goal": "Restore the Library's structured-answer retry when the fallback provider is unavailable",
+      "status": "IMPLEMENTED",
+      "scope": [
+        "lib/ai/providers/factory.ts",
+        "tests/integration/practice-library.test.ts"
+      ],
+      "checks": [
+        "quality",
+        "secrets",
+        "typecheck",
+        "unit",
+        "integration",
+        "release"
+      ],
+      "acceptance": [
+        "A synthesis containing an inline source ID remains invalid.",
+        "When fallback is unavailable, the Library retries with the existing stricter prompt and returns cited results without creating private records."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-07 Phase 6 goal authorizes fixing failing CI, integration and E2E checks.",
+      "evidence": [],
+      "blockers": []
+    }
+  ],
+  "crypto_inventory": [
+    {
+      "boundary": "Browser/CDN/origin TLS",
+      "status": "UNKNOWN",
+      "algorithm": null,
+      "evidence": []
+    },
+    {
+      "boundary": "Private journal/organization data and backups",
+      "status": "UNKNOWN",
+      "algorithm": null,
+      "evidence": []
+    },
+    {
+      "boundary": "Auth sessions and SSO",
+      "status": "UNKNOWN",
+      "algorithm": null,
+      "evidence": []
+    },
+    {
+      "boundary": "AI/RAG provider connections and release signing",
+      "status": "UNKNOWN",
+      "algorithm": null,
+      "evidence": []
+    }
+  ]
+}

@@ -25,6 +25,11 @@ test("a shared book passage can start a private case without sharing it with ano
   const feedback = { strength: "Bạn nêu yêu cầu rõ.", adjustment: "Thử đề xuất mốc cụ thể.", example: "Ta chốt một phần vào thứ Sáu nhé?" };
   const service = createServer(async (request, response) => {
     requests.push(request.method + " " + request.url);
+    if (request.url === "/fallback/v1/chat/completions") {
+      assert.equal(request.headers.authorization, "Bearer fixture-fallback");
+      response.writeHead(503).end();
+      return;
+    }
     const isModel = request.url === "/v1/responses";
     if (request.headers.authorization !== (isModel ? "Bearer fixture-model" : "Bearer fixture-library")) {
       response.writeHead(401).end();
@@ -74,6 +79,8 @@ test("a shared book passage can start a private case without sharing it with ano
     process.env.ANYTHINGLLM_API_KEY = "fixture-library";
     process.env.LITELLM_BASE_URL = process.env.ANYTHINGLLM_BASE_URL + "/v1";
     process.env.LITELLM_API_KEY = "fixture-model";
+    process.env.DEEPSEEK_BASE_URL = process.env.ANYTHINGLLM_BASE_URL + "/fallback/v1";
+    process.env.DEEPSEEK_API_KEY = "fixture-fallback";
     const passwordHash = await hashPassword("private case fixture password");
     async function account() {
       const user = await createAccount({
@@ -106,6 +113,7 @@ test("a shared book passage can start a private case without sharing it with ano
     assert.equal(references[0].title, title);
     assert.equal(requests.filter((item) => item === "POST /api/v1/workspace/books/vector-search").length, 4);
     assert.equal(requests.filter((item) => item === "POST /v1/responses").length, 3);
+    assert.equal(requests.filter((item) => item === "POST /fallback/v1/chat/completions").length, 1);
     const usedRequests = requests.length;
     const id = randomUUID();
     const goal = "Agree on a realistic deadline";

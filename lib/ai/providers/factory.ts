@@ -40,7 +40,21 @@ class FallbackAiProvider implements AiProvider {
         throw error;
       }
       this.reportFallback("generateObject", error);
-      return this.fallback.generateObject(request);
+      try {
+        return await this.fallback.generateObject(request);
+      } catch (fallbackError) {
+        // Preserve the schema failure so callers can retry with a simpler prompt
+        // when the fallback provider is unavailable.
+        if (
+          error instanceof AiProviderError &&
+          error.code === "invalid_model_output" &&
+          fallbackError instanceof AiProviderError &&
+          fallbackError.code !== "aborted"
+        ) {
+          throw error;
+        }
+        throw fallbackError;
+      }
     }
   }
 

@@ -1,0 +1,112 @@
+{
+  "version": 5,
+  "repository": "vudatdentist-ui/principles.me",
+  "default_branch": "main",
+  "goal": "Evidence-grounded personal and organizational evolution, private reflection/practice and source-cited Shared Library.",
+  "sources": [
+    "AGENTS.md",
+    "docs/harness/PROJECT.md",
+    "PROJECT_CONTEXT.md",
+    "ROADMAP.md",
+    "docs/engineering/REVIEW_PROTOCOL.md",
+    "docs/security/THREAT_MODEL.md",
+    "docs/security/DATA_RETENTION.md"
+  ],
+  "protected_paths": [
+    "app/api/",
+    "features/auth/",
+    "features/account/",
+    "features/evidence/",
+    "features/security/",
+    "lib/db/",
+    "lib/ai/",
+    "db/migrations/",
+    "scripts/",
+    "infra/",
+    "proxy.ts",
+    "Dockerfile",
+    "docker-compose.hostinger.yml",
+    "package.json",
+    "pnpm-lock.yaml"
+  ],
+  "checks": {
+    "quality": {
+      "argv": [
+        "pnpm",
+        "quality:gate"
+      ],
+      "cwd": ".",
+      "mode": "local",
+      "timeout": 300
+    },
+    "secrets": {
+      "argv": [
+        "pnpm",
+        "security:secrets"
+      ],
+      "cwd": ".",
+      "mode": "local",
+      "timeout": 300
+    },
+    "typecheck": {
+      "argv": [
+        "pnpm",
+        "typecheck"
+      ],
+      "cwd": ".",
+      "mode": "local",
+      "timeout": 300
+    },
+    "unit": {
+      "argv": [
+        "pnpm",
+        "test:unit"
+      ],
+      "cwd": ".",
+      "mode": "local",
+      "timeout": 300
+    },
+    "build": {
+      "argv": [
+        "pnpm",
+        "build"
+      ],
+      "cwd": ".",
+      "mode": "local",
+      "timeout": 900
+    },
+    "integration": {
+      "argv": [
+        "manual",
+        "Real PostgreSQL integration, Playwright, privacy and authorization checks per review protocol"
+      ],
+      "cwd": ".",
+      "mode": "manual",
+      "timeout": 300
+    },
+    "release": {
+      "argv": [
+        "manual",
+        "Exact-main CI, backup/restore, canary and production evidence"
+      ],
+      "cwd": ".",
+      "mode": "manual",
+      "timeout": 300
+    }
+  },
+  "review_interval_days": 30,
+  "health_probes": [
+    {
+      "id": "public-readiness",
+      "url": "https://principles.me/api/health",
+      "allowed_hosts": [
+        "principles.me"
+      ]
+    }
+  ],
+  "recovery_runbooks": [
+    "docs/engineering/REVIEW_PROTOCOL.md",
+    "docs/product/PHASE_1_OPERATIONS.md",
+    "PROJECT_CONTEXT.md"
+  ]
+}
