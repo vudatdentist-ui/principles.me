@@ -148,26 +148,44 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         return None
 
-def probe(p):
+def probe(p, expected_sha=None):
     u=urllib.parse.urlsplit(p["url"])
     require(u.scheme=="https" and u.hostname in p["allowed_hosts"] and not u.username and not u.password and not u.query and not u.fragment and u.port in (None,443), "unsafe probe URL")
     try:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
         with opener.open(urllib.request.Request(p["url"],headers={"User-Agent":"AgentHarness/5"}),timeout=10) as r:
             require(200<=r.status<300,"bad HTTP status")
-            if p.get("expect"):
+            if p.get("expect") or expected_sha:
                 b=r.read(65537)
                 require(len(b)<=65536,"health response too large")
                 j=json.loads(b)
-                require(all(j.get(k)==v for k,v in p["expect"].items()),"health contract mismatch")
+                require(isinstance(j,dict),"invalid health response")
+                require(all(j.get(k)==v for k,v in p.get("expect",{}).items()),"health contract mismatch")
+                if expected_sha:
+                    observed = j.get("version")
+                    if observed == expected_sha:
+                        return {"id":p["id"],"result":"PASS","observed_sha":observed}
+                    return {
+                        "id":p["id"],"result":"FAIL","reason":"deployed SHA differs from expected SHA",
+                        "expected_sha":expected_sha,
+                        "observed_sha":observed if isinstance(observed,str) and SHA.fullmatch(observed) else None,
+                    }
         return {"id":p["id"],"result":"PASS"}
     except Exception:
         return {"id":p["id"],"result":"FAIL","reason":"HTTP/transport/health-contract check failed"}
 
-def monitor(c,s,network=False):
+def monitor(c,s,network=False,expected_sha=None):
     validate(c,s)
     age=(dt.date.today()-dt.date.fromisoformat(s["reviewed_at"])).days
-    probes=[probe(p) if network else {"id":p["id"],"result":"NOT_RUN"} for p in c.get("health_probes",[])]
+    configured=c.get("health_probes",[])
+    if expected_sha:
+        require(network and SHA.fullmatch(expected_sha),"expected SHA requires a live probe and a full commit SHA")
+        require(any(p.get("release_sha") is True for p in configured),"no release probe configured")
+    probes=[
+        probe(p,expected_sha if p.get("release_sha") is True else None)
+        if network else {"id":p["id"],"result":"NOT_RUN"}
+        for p in configured
+    ]
     alerts=[]
     if age>c["review_interval_days"] or age<0:
         alerts.append("Review project state against current Git/CI/runtime evidence.")
@@ -207,6 +225,21 @@ def self_test():
             self.assertFalse(within("src-other/x","src/"))
         def test_unsafe_probe(self):
             with self.assertRaises(ValueError): probe({"url":"http://localhost/","allowed_hosts":["localhost"]})
+        def test_release_receipt(self):
+            from unittest.mock import MagicMock, patch
+            config={"id":"release","url":"https://example.com/api/health","allowed_hosts":["example.com"],"expect":{"status":"ok"}}
+            expected="a"*40
+            response=MagicMock()
+            response.status=200
+            response.read.return_value=json.dumps({"status":"ok","version":"b"*40}).encode()
+            with patch("urllib.request.build_opener") as opener:
+                opener.return_value.open.return_value.__enter__.return_value=response
+                result=probe(config,expected)
+                self.assertEqual((result["result"],result["observed_sha"]),("FAIL","b"*40))
+                response.read.return_value=json.dumps({"status":"ok","version":expected}).encode()
+                self.assertEqual(probe(config,expected),{"id":"release","result":"PASS","observed_sha":expected})
+                response.read.return_value=b'{"status":"degraded"}'
+                self.assertEqual(probe(config,expected)["result"],"FAIL")
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(Tests)
     return unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
 
@@ -216,7 +249,9 @@ def main():
     p.add_argument("--base")
     p.add_argument("--task")
     p.add_argument("--probe",action="store_true")
+    p.add_argument("--expected-sha",help="Require the designated live release probe to report this full SHA.")
     a=p.parse_args()
+    require(not a.expected_sha or a.command=="monitor","--expected-sha applies only to monitor")
     if a.command=="self-test": return 0 if self_test() else 1
     c,s=read(CONFIG),read(STATE)
     validate(c,s)
@@ -230,7 +265,7 @@ def main():
         out=gate(c,s,[x for x in paths if x],old)
     elif a.command=="run":
         out=run_checks(c,s,a.task)
-    elif a.command=="monitor": out=monitor(c,s,a.probe)
+    elif a.command=="monitor": out=monitor(c,s,a.probe,a.expected_sha)
     else: out={"runbooks":c["recovery_runbooks"],"steps":["Freeze risky changes; inspect trusted health and release evidence.","Identify last known good release and affected data; verify backup and restore path in isolation.","Obtain independent authorization; use existing scoped recovery workflow.","Verify exact release, data integrity and user journey; record evidence and incident follow-up."],"automatic_mutation":False}
     print(json.dumps(out,indent=2,ensure_ascii=False))
     if a.command=="monitor" and any(x["result"]=="FAIL" for x in out["probes"]): return 1
