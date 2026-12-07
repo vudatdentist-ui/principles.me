@@ -7,32 +7,24 @@ Baseline commit: `68d734f973a4cbf12f82d70beea52556b55c98b4` (2026-12-01, ground 
 Help people and organizations evolve through observed Reality, meaningful Problems, Diagnosis, Design, Do, Outcome, Reflection and revisable Principles. Provide cited Shared Library evidence, private Reflection and Practice without treating AI suggestions as facts or silently writing durable state. Success is improved learning and decisions evidenced by users, with privacy and authorization intact.
 
 ## Authoritative sources
-- Current product and architecture: [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md), [Phase 6 architecture](../product/PHASE_6_ARCHITECTURE.md).
-- Milestones and closeout: [ROADMAP](../../ROADMAP.md); current source/context and live evidence supersede historical descriptions. Do not invent Phase 7.
-- UI, interaction and learning: [UI principles](../product/UI_PRINCIPLES.md), [interaction design](../product/INTERACTION_DESIGN.md), [product measurement](../product/PRODUCT_MEASUREMENT.md).
-- Evidence and security: [review protocol](../engineering/REVIEW_PROTOCOL.md), [threat model](../security/THREAT_MODEL.md), [data retention](../security/DATA_RETENTION.md), [AGENTS](../../AGENTS.md).
-- Shared Library ingestion is owned by PrinciplesRAG; this app only reads and queries it.
 
-## Current progress and plan
-| Work | Recorded state | Expected result |
-| --- | --- | --- |
-| Phases 0–5 | Complete per ROADMAP | Preserve durable evolution kernel and historical invariants. |
-| Phase 6 | In progress / production per context | Coherent experience, privacy-safe product learning, quality/security, observability and data lifecycle closeout. |
-| Current Library/Reflection/Principles/Practice | Described in current product context; main includes later changes | Verify actual routes, source grounding, private context boundaries and relevant regression evidence. |
-| Next major phase | Not defined | Requires explicit product decision; prefer simplification, reliability and learning within phase 6. |
+- [Current product](../../PROJECT_CONTEXT.md) and [authenticated navigation](../../features/shell/app-shell.tsx). The workbench opens at Library and exposes Journal, My principles and Practice. Earlier phase documents preserve historical decisions.
+- [UI principles](../product/UI_PRINCIPLES.md), [interaction design](../product/INTERACTION_DESIGN.md) and [privacy-safe measurement](../product/PRODUCT_MEASUREMENT.md).
+- [Release protocol](../engineering/REVIEW_PROTOCOL.md), [threat model](../security/THREAT_MODEL.md), [data retention](../security/DATA_RETENTION.md) and [crypto inventory](../security/CRYPTO_AGILITY.md).
+- [PrinciplesRAG](https://github.com/vudatdentist-ui/PrinciplesRAG) owns offline preparation and import. This app reads its catalog and queries the shared index.
 
-ROADMAP and older phase descriptions may predate the current entry/navigation surfaces. Resolve using current product context and code, and update canonical docs only with evidence/accepted intent. No new product scope is approved here.
+## Engineering priorities
 
-## Current handoff
-- Active task: `PRI-H03`. The UI audit reproduced a Library 503 when the primary model put a citation ID in prose and the fallback provider was unavailable. The retry now preserves the structured-output failure in this case. The real-PostgreSQL regression explicitly exercises both providers. [Failing baseline](https://github.com/vudatdentist-ui/principles.me/actions/runs/47798279064/job/146557462391).
-- Release baseline: the public readiness endpoint returned `68d734f973a4cbf12f82d70beea52556b55c98b4` on 2026-12-07, matching upstream `main`. Database, schema and Library configuration reported ready. [Baseline release](https://github.com/vudatdentist-ui/principles.me/actions/runs/46707011064).
-- Review scope: medium risk, AI provider failure handling. The original citation validator and abort behavior still apply, and the private Practice access checks run against PostgreSQL. Verify UI audit, Playwright, Foundation and Security at the new PR head before merge, then verify the new merged SHA in production.
-- Remaining Phase 6 evidence: reconcile the current navigation and workbench with the published acceptance contract, verify product-learning results and recovery readiness, and record the crypto inventory.
-- Validation: follow AGENTS and review protocol (quality, secrets, typecheck, unit, real PostgreSQL integration, restore, build, lint and Playwright as applicable). Verify authorization/privacy negative paths and browser behavior. Never send private text to public search or analytics.
-- Main is production release source. Do not merge or dispatch merely to validate harness documentation without existing gates and authorization.
+| Decision | Evidence and acceptance |
+| --- | --- |
+| Keep the current Next.js/PostgreSQL workbench and deployment | The restored production SHA was `dede4e69ec64dc191966ec8fb898ebdced90c26c`. [Its release](https://github.com/vudatdentist-ui/principles.me/actions/runs/47860047537) exercises database restore, authenticated workbench routes and a cited answer. Preserve these contracts with every change. |
+| Let agents develop through isolated branches and PRs | Require reproducible runbooks and evidence tied to tested SHAs. Keep release verification read-only. Production status publishing belongs only to the deploy job. Main and the production environment had no explicit protection on 2026-12-07. Before granting unattended writes, validate both an accepted reviewed merge and denied direct/tampered changes under independent ownership. |
+| Keep TypeScript for the Library and Python for the package validator | The [Library answer path](../../features/evidence/library-answer.ts) waits on model planning, concurrent retrieval and model synthesis. The restored release took about 7 s between the workbench and cited-answer markers. Profile CPU before changing the runtime. A synthetic benchmark of the [PrinciplesRAG ZIP validator](https://github.com/vudatdentist-ui/PrinciplesRAG/blob/e38c750a5de097cc51cd67f116ceab53ee169453/scripts/prepare-release.py) took 8 ms, 42 ms and 168 ms median wall time over five local runs with 480, 3,000 and 12,000 rows of 384 values (0.68, 4.26 and 17.03 MiB ZIPs). It rejected deliberately wrong checksums. This measures extraction and checksums on Windows. Profile vector parsing and LanceDB import separately on representative packages before proposing a Rust port. Preserve the format, compatibility and rollback. |
+| Prepare protocol-by-protocol PQC migration | Record current negotiation, signing, provider, owners and rollback. Reproduce edge and direct-origin capability using the [TLS baseline](../security/CRYPTO_AGILITY.md). Check Cloudflare-to-origin behavior and encrypted off-host recovery before proposing a trust policy change. |
 
-## Maintain this handoff
-Update PROJECT_CONTEXT and ROADMAP for accepted product/phase changes; use linked current evidence rather than duplicating history. Record task ID/goal, scope, status, acceptance, exact command/result/SHA/evidence, blockers and one next action. Keep production and merge state separate.
+## Resume an approved change
+
+Run `python .harness/harness.py validate` and `python .harness/harness.py plan`. Verify upstream Git, CI and the actual live SHA. Record a scoped task, authorization, exact test commands and acceptance evidence before material edits. During release, the existing protocol checks the merged SHA on production. Record new measurements separately from historical observations. The selected task is an execution record, and changes to product direction require an owner decision.
 
 ## Executable harness v2–v5
 

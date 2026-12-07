@@ -1,8 +1,11 @@
-# Principles Roadmap
+# Principles Roadmap — historical delivery record
+
+Current product behavior lives in [PROJECT_CONTEXT](PROJECT_CONTEXT.md). See the [engineering priorities](docs/harness/PROJECT.md#engineering-priorities) for current work.
 
 **Effective date:** 2026-09-14  
 **Completed major phases:** 0–5  
-**Current phase:** **Phase 6 — Product Recenter / Evolution Engine — in progress / production**  
+**Phase at the time of this record:** **Phase 6 — Product Recenter / Evolution Engine — in progress / production**
+
 **Next major phase:** **Not defined; requires an explicit product decision.**
 
 Principles is an evolution system for people first and organizations second.

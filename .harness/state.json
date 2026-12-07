@@ -3,12 +3,28 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-R01",
-  "next_action": "Verify the rollback release. Await owner direction before resuming the cancelled optimization.",
+  "selected_task": "PRI-F01",
+  "next_action": "Verify the minimum-privilege release workflow and TLS evidence. Measure the next candidate before proposing a port or granting unattended writes.",
   "blockers": [
-    "Current product-learning results and Phase 6 acceptance remain to be verified."
+    "Cloudflare-to-origin negotiated TLS and independently stored backup recovery remain unverified.",
+    "Unattended agent write access needs independent branch and deploy enforcement."
   ],
   "tasks": [
+    {
+      "id": "PRI-F01",
+      "goal": "Establish verifiable operating boundaries for the current workbench",
+      "status": "IMPLEMENTED",
+      "scope": [".harness/", ".github/workflows/deploy-production.yml", "scripts/quality-gate.mjs", "docs/", "AGENTS.md", "PROJECT_CONTEXT.md"],
+      "checks": ["quality", "secrets", "integration", "release"],
+      "acceptance": [
+        "The harness reflects the active product, reports edge and direct-origin TLS separately, and records what remains unknown.",
+        "Release verification runs read-only and production deployment still publishes its exact-SHA status."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-07 request to optimize the current app for agent maintenance and PQC readiness.",
+      "evidence": [],
+      "blockers": []
+    },
     {
       "id": "PRI-R01",
       "goal": "Revert the recent long-term optimization changes from PRs #101 and #102",
@@ -198,6 +214,12 @@
       "status": "VERIFIED",
       "algorithm": "TLS 1.3 X25519MLKEM768; ECDSA P-256 SHA-256 handshake authentication",
       "evidence": ["docs/security/CRYPTO_AGILITY.md"]
+    },
+    {
+      "boundary": "Direct client to VPS origin TLS",
+      "status": "VERIFIED",
+      "algorithm": "TLS 1.3 X25519 and X25519MLKEM768; RSA-PSS/SHA-256 handshake authentication",
+      "evidence": ["docs/security/CRYPTO_AGILITY.md#reproduce-the-tls-baseline"]
     },
     {
       "boundary": "Cloudflare to VPS origin TLS",

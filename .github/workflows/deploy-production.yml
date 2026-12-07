@@ -12,7 +12,6 @@ concurrency:
 
 permissions:
   contents: read
-  statuses: write
 
 jobs:
   verify:
@@ -32,6 +31,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
@@ -62,6 +63,9 @@ jobs:
   deploy:
     name: Deploy to Hostinger VPS
     needs: verify
+    permissions:
+      contents: read
+      statuses: write
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -69,6 +73,8 @@ jobs:
     steps:
       - name: Checkout exact release
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Use Node.js 22
         uses: actions/setup-node@v4
