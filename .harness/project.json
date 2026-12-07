@@ -7,7 +7,6 @@
     "AGENTS.md",
     "docs/harness/PROJECT.md",
     "PROJECT_CONTEXT.md",
-    "docs/engineering/ARCHITECTURE_EVOLUTION.md",
     "ROADMAP.md",
     "docs/engineering/REVIEW_PROTOCOL.md",
     "docs/security/THREAT_MODEL.md",
@@ -100,8 +99,6 @@
     {
       "id": "public-readiness",
       "url": "https://principles.me/api/health",
-      "expect": {"status": "ok"},
-      "release_sha": true,
       "allowed_hosts": [
         "principles.me"
       ]

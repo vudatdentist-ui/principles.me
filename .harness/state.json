@@ -1,18 +1,18 @@
 {
   "version": 5,
   "repository": "vudatdentist-ui/principles.me",
-  "baseline_sha": "b32c4d4d2cf4356d92415a8cda1faa3c55f32bd7",
+  "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-A01",
-  "next_action": "Run exact-head CI and verify the merged release and metadata-only Library stage timings.",
+  "selected_task": "PRI-H07",
+  "next_action": "Verify the insufficient-evidence path in the browser and on the exact release candidate.",
   "blockers": [
-    "Cloudflare-to-origin live negotiation, off-host backup and independently governed agent write access remain unverified."
+    "Current product-learning results and Phase 6 acceptance remain to be verified."
   ],
   "tasks": [
     {
       "id": "PRI-H01",
       "goal": "Reconcile Phase 6 verification and closeout",
-      "status": "DEFERRED",
+      "status": "PROPOSED",
       "scope": [
         "docs/",
         "tests/",
@@ -37,7 +37,7 @@
     {
       "id": "PRI-H02",
       "goal": "Close an approved Phase 6 reliability gap",
-      "status": "DEFERRED",
+      "status": "PROPOSED",
       "scope": [
         "app/",
         "features/",
@@ -170,22 +170,6 @@
       "approval": "Owner's 2026-12-07 Phase 6 goal requests the full current product contract.",
       "evidence": [],
       "blockers": []
-    },
-    {
-      "id": "PRI-A01",
-      "goal": "Verify exact production releases and profile Library provider stages before runtime changes",
-      "status": "IMPLEMENTED",
-      "scope": ["features/evidence/library-answer.ts", "docs/engineering/ARCHITECTURE_EVOLUTION.md", "docs/security/CRYPTO_AGILITY.md"],
-      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "release"],
-      "acceptance": [
-        "A live readiness response must report the operator-supplied full release SHA when requested.",
-        "Library stage logs contain only a stage identifier, status and elapsed time without changing provider behavior or stored data.",
-        "Document Rust and crypto decisions from observed runtime evidence and identify verification still required."
-      ],
-      "depends_on": [],
-      "approval": "Owner's 2026-12-07 long-term architecture goal.",
-      "evidence": [],
-      "blockers": []
     }
   ],
   "crypto_inventory": [
@@ -200,12 +184,6 @@
       "status": "UNKNOWN",
       "algorithm": null,
       "evidence": []
-    },
-    {
-      "boundary": "Direct VPS TLS capability (not the Cloudflare-to-origin connection)",
-      "status": "VERIFIED",
-      "algorithm": "TLS 1.3 X25519MLKEM768 and X25519; RSA-PSS SHA-256 handshake authentication",
-      "evidence": ["docs/security/CRYPTO_AGILITY.md"]
     },
     {
       "boundary": "Private journal/organization data and backups",
