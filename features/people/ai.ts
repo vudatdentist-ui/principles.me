@@ -42,6 +42,9 @@ const principleSchema = z.object({
   rule: z.string().trim().min(3).max(800),
   trigger: z.string().trim().min(3).max(800),
 });
+const insufficientEvidenceSchema = z.object({
+  kind: z.literal("insufficient_evidence"),
+});
 
 const fallbackQuestions: Array<{
   field: keyof GoalDraft;
@@ -188,7 +191,7 @@ export async function generateProblemProposal(input: {
   };
 }
 
-export type GeneratedPrinciple = z.infer<typeof principleSchema> & {
+type GeneratedPrinciple = z.infer<typeof principleSchema> & {
   confidence: number | null;
   modelName: string | null;
   modelProvider: string;
@@ -199,7 +202,7 @@ export async function generatePrincipleProposal(input: {
   problem: ProblemRecord;
   reflection: ReflectionRecord;
   signal?: AbortSignal;
-}): Promise<GeneratedPrinciple> {
+}): Promise<GeneratedPrinciple | z.infer<typeof insufficientEvidenceSchema>> {
   let metadata: AiResponseMetadata | undefined;
   const provider = createAiProvider({ maxTokens: 550 });
   const result = await provider.generateObject({
@@ -207,7 +210,7 @@ export async function generatePrincipleProposal(input: {
       {
         role: "system",
         content:
-          "You are the Reflect capability inside Principles. Propose one revisable principle candidate from the user's completed reflection. The principle must be conditional and actionable, grounded only in the supplied case, and must not be phrased as a fixed personality trait or universal truth. Return JSON with trigger, rule, rationale and confidence from 0 to 1. Match the language of the user's supplied content for every user-facing field. If the language is ambiguous or there is not yet meaningful user text, use natural Vietnamese (vi-VN). When writing Vietnamese, write idiomatically for a Vietnamese reader; never translate English phrasing word by word.",
+          'You are the Reflect capability inside Principles. When the completed reflection supports a conditional, actionable and revisable decision rule, return JSON with trigger, rule, rationale and confidence from 0 to 1. Ground it only in the supplied case. Avoid fixed traits or universal truths. If the observation is too vague, the result is unknown, or there is not enough learning to support a rule, return only {"kind":"insufficient_evidence"}. Never invent evidence or force a rule. Match the language of the supplied content. For ambiguous language, prefer idiomatic Vietnamese (vi-VN).',
       },
       {
         role: "user",
@@ -228,10 +231,11 @@ export async function generatePrincipleProposal(input: {
     onMetadata: (value) => {
       metadata = value;
     },
-    parse: (value) => principleSchema.parse(value),
+    parse: (value) => z.union([insufficientEvidenceSchema, principleSchema]).parse(value),
     signal: input.signal,
     temperature: 0.2,
   });
+  if ("kind" in result) return result;
   return {
     ...result,
     confidence: result.confidence ?? null,

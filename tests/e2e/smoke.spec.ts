@@ -235,7 +235,7 @@ test("Me keeps multiple goals visible and projects each goal independently", asy
 
 test("one goal completes 5 Steps, Outcome, Reflection, Principle, and Learning", async ({
   page,
-}) => {
+}, testInfo) => {
   const actualOutcome =
     "The next three routine operating decisions were made by the named owner without waiting for me.";
   const outcomeLearning =
@@ -407,6 +407,43 @@ test("one goal completes 5 Steps, Outcome, Reflection, Principle, and Learning",
   );
   expect(revisedPrinciple?.acceptanceState).toBe("revised");
   expect(revisedPrinciple?.lifecycleState).toBe("testing");
+
+  const thinLearning = "I do not have enough observations yet.";
+  const reflectionStatus = await page.evaluate(async (learning) => {
+    const state = await (await fetch("/api/people/state")).json();
+    const response = await fetch("/api/people/reflections", {
+      body: JSON.stringify({
+        goalId: state.goals[0].id,
+        happened: "I missed the result of the next decision.",
+        learning,
+        problemId: state.problems[0].id,
+        recurring: false,
+      }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    return response.status;
+  }, thinLearning);
+  expect(reflectionStatus).toBe(201);
+  await page.reload();
+  const incompleteCase = page.getByRole("article").filter({
+    has: page.getByRole("heading", { name: thinLearning }),
+  });
+  await incompleteCase.getByRole("button", { name: "Distill principle" }).click();
+  await expect(incompleteCase.getByRole("status")).toHaveText(
+    "This reflection needs more evidence before it can support a principle.",
+  );
+  await testInfo.attach("reflection-insufficient-evidence", {
+    body: await incompleteCase.screenshot(),
+    contentType: "image/png",
+  });
+  const after = await (await page.request.get("/api/people/state")).json();
+  expect(after.reflections).toEqual(expect.arrayContaining([
+    expect.objectContaining({ learning: thinLearning }),
+  ]));
+  expect(after.principles.map(({ id }: { id: string }) => id).sort()).toEqual(
+    peopleState.principles.map(({ id }: { id: string }) => id).sort(),
+  );
 });
 
 test("Learning lets a user add a principle directly", async ({ page }) => {

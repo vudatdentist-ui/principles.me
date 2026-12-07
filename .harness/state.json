@@ -3,8 +3,8 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-H06",
-  "next_action": "Verify the Shared Library canary in CI and independently on the exact deployed release.",
+  "selected_task": "PRI-H07",
+  "next_action": "Verify the insufficient-evidence path in the browser and on the exact release candidate.",
   "blockers": [
     "Current product-learning results and Phase 6 acceptance remain to be verified."
   ],
@@ -144,6 +144,30 @@
       ],
       "depends_on": [],
       "approval": "Owner's 2026-12-07 Phase 6 goal requests exact production verification and reliable agent operations.",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "PRI-H07",
+      "goal": "Keep a completed Reflection without fabricating a Principle when evidence is insufficient",
+      "status": "IMPLEMENTED",
+      "scope": [
+        "app/api/people/principles/propose/route.ts",
+        "features/people/ai.ts",
+        "features/evolution/evolution-workspace.tsx",
+        "features/learning/learning-recenter.tsx",
+        "features/i18n/messages.ts",
+        "scripts/mock-deepseek.mjs",
+        "tests/e2e/smoke.spec.ts"
+      ],
+      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "release"],
+      "acceptance": [
+        "A completed Reflection with insufficient evidence stays visible and creates no Principle candidate.",
+        "Valid evidence still yields a candidate that requires explicit review before testing.",
+        "Me and Learning show localized feedback on the Reflection that was submitted."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-07 Phase 6 goal requests the full current product contract.",
       "evidence": [],
       "blockers": []
     }

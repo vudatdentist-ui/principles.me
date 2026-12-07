@@ -141,6 +141,8 @@ export const viMessages: Record<string, string> = {
   "Save reflection": "Lưu chiêm nghiệm",
   "Distilling…": "Đang chắt lọc…",
   "Distill a principle": "Chắt lọc thành nguyên tắc",
+  "This reflection needs more evidence before it can support a principle.":
+    "Chiêm nghiệm này cần thêm bằng chứng để rút ra một nguyên tắc.",
   "Principles library →": "Thư viện nguyên tắc →",
   Edit: "Chỉnh sửa",
   When: "Khi",
