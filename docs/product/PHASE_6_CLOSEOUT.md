@@ -1,0 +1,17 @@
+# Phase 6 closeout evidence
+
+Assessment on 2026-12-07. The [Phase 6 acceptance contract](PHASE_6_ARCHITECTURE.md#13-acceptance-contract) and [Definition of Done](PHASE_PLAN.md#definition-of-done) govern closeout.
+
+| Requirement | Evidence and outstanding work |
+| --- | --- |
+| Desktop and mobile primary navigation | The [shell](../../features/shell/app-shell.tsx) renders Library, Journal, My principles and Practice as primary links. Me, Learning and Organization are footer links. This differs from the explicit Phase 6 contract. Resolve the navigation decision against the newer workbench direction before calling this criterion complete. |
+| Multiple Goals, independent lineage, all five steps, observed Outcome and Reflection | The authenticated browser tests exercise multiple Goals and one full loop. Verify the full flow independently for two Goals and that current production history projects without re-entry. |
+| Active, manually authored and Reflection-distilled Principles | Learning browser tests cover active and manual Principles. The full loop covers review of a distillation. Add evidence for distilling from an eligible earlier Reflection and a Reflection that legitimately ends without a Principle. |
+| Understandable state, meaningful action and mobile bounds | The [UI audit artifact](https://github.com/vudatdentist-ui/principles.me/actions/runs/47808459364) shows the five-step Me stage at 1440 px and Vietnamese Organization, Learning and the legacy Knowledge answer at 390 px. The states remain readable, but the primary navigation differs from the contract. Review the current Library and workbench pages and their full flows separately. |
+| Grounding and privacy | Library browser and integration tests cover cited retrieval, account boundaries and explicit transitions into private Practice and Reflection. Verify provenance and public-search boundaries with the production configuration using synthetic inputs. |
+| Governed Organization | Browser and integration tests exercise collaboration and distinguish Issues, Disagreements and Outcomes. Keep the governance and tenant-isolation criteria when reviewing the current route. |
+| Unit, integration, lint, build, security, Playwright and exact release | [PR #95](https://github.com/vudatdentist-ui/principles.me/pull/95) passed its PR gates. The [deployment](https://github.com/vudatdentist-ui/principles.me/actions/runs/47809123747) completed and public readiness independently returned `58e4766b818f5e2e7845520c13004690515440f3`. The canonical redirects also passed. Subsequent releases require new exact-SHA evidence. |
+| Product learning | The 30-day production read used only event metadata and returned an aggregate. The cohort is too small to infer real user value. The ordered-sequence regression now exercises older activity preceding a qualifying sequence. Use direct observation to assess value and verify the current workbench instrumentation separately. |
+| Agent operation and recovery | Harness V1–V5 provides read-only checks, task state and a recovery plan. CI can restore a database dump in isolation. Production pre-migration dumps observed on the VPS are on a local Docker volume. Obtain evidence of scheduled off-host recovery, alert delivery, RPO/RTO and an isolated restore before granting unattended operational authority. |
+
+Keep Phase 6 open while any row lacks acceptance evidence. Prioritize security and exact-SHA release checks, then resolve the navigation conflict and close the missing user journeys. No new major phase is required for this work.

@@ -94,20 +94,8 @@
       "id": "PRI-H04",
       "goal": "Patch known production dependency advisories and baseline crypto agility",
       "status": "IMPLEMENTED",
-      "scope": [
-        "package.json",
-        "pnpm-lock.yaml",
-        "docs/security/"
-      ],
-      "checks": [
-        "quality",
-        "secrets",
-        "typecheck",
-        "unit",
-        "build",
-        "integration",
-        "release"
-      ],
+      "scope": ["package.json", "pnpm-lock.yaml", "docs/security/"],
+      "checks": ["quality", "secrets", "typecheck", "unit", "build", "integration", "release"],
       "acceptance": [
         "Production dependency audit is clean at moderate or higher, and CI enforces that threshold.",
         "Document which production cryptographic boundaries have evidence and how to verify the rest without changing trust settings."
@@ -149,9 +137,7 @@
       "boundary": "Browser to Cloudflare TLS",
       "status": "VERIFIED",
       "algorithm": "TLS 1.3 X25519MLKEM768; ECDSA P-256 SHA-256 handshake authentication",
-      "evidence": [
-        "docs/security/CRYPTO_AGILITY.md"
-      ]
+      "evidence": ["docs/security/CRYPTO_AGILITY.md"]
     },
     {
       "boundary": "Cloudflare to VPS origin TLS",
