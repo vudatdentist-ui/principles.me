@@ -65,3 +65,28 @@ test("does not count an out-of-order sequence as activation", () => {
   assert.equal(result.activatedWorkspaces, 0);
   assert.equal(result.activationRate, 0);
 });
+
+test("counts a later ordered sequence after earlier unrelated events", () => {
+  const result = summarizeProductEvents(
+    [
+      event("a", "workspace.created", "2026-09-01T00:00:00.000Z"),
+      event("a", "reality.observed", "2026-09-01T00:05:00.000Z"),
+      event("a", "principle.accepted", "2026-09-01T00:10:00.000Z"),
+      event("a", "goal.chosen", "2026-09-01T00:15:00.000Z"),
+      event("a", "problem.recognized", "2026-09-01T00:20:00.000Z"),
+      event("a", "reality.observed", "2026-09-01T00:25:00.000Z"),
+      event("a", "problem.recognized", "2026-09-01T00:30:00.000Z"),
+      event("a", "outcome.reviewed", "2026-09-01T00:40:00.000Z"),
+      event("a", "principle.revised", "2026-09-01T00:50:00.000Z"),
+      event("b", "outcome.reviewed", "2026-09-01T00:40:00.000Z"),
+      event("b", "principle.revised", "2026-09-01T00:40:00.000Z"),
+    ].reverse(),
+    { from: "2026-09-01T00:00:00.000Z", to: "2026-09-30T00:00:00.000Z" },
+  );
+
+  assert.equal(result.newWorkspaces, 1);
+  assert.equal(result.activatedWorkspaces, 1);
+  assert.equal(result.medianSecondsToFirstProblem, 1200);
+  assert.equal(result.workspacesWithOutcomeReview, 2);
+  assert.equal(result.fullLearningLoops, 1);
+});

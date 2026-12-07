@@ -3,8 +3,8 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-H04",
-  "next_action": "Run release gates with patched Next.js and verify the production audit on the candidate SHA.",
+  "selected_task": "PRI-H05",
+  "next_action": "Verify ordered event matching and run the aggregate report against the deployed schema.",
   "blockers": [
     "Current product-learning results and Phase 6 acceptance remain to be verified."
   ],
@@ -94,14 +94,52 @@
       "id": "PRI-H04",
       "goal": "Patch known production dependency advisories and baseline crypto agility",
       "status": "IMPLEMENTED",
-      "scope": ["package.json", "pnpm-lock.yaml", "docs/security/"],
-      "checks": ["quality", "secrets", "typecheck", "unit", "build", "integration", "release"],
+      "scope": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "docs/security/"
+      ],
+      "checks": [
+        "quality",
+        "secrets",
+        "typecheck",
+        "unit",
+        "build",
+        "integration",
+        "release"
+      ],
       "acceptance": [
         "Production dependency audit is clean at moderate or higher, and CI enforces that threshold.",
         "Document which production cryptographic boundaries have evidence and how to verify the rest without changing trust settings."
       ],
       "depends_on": [],
       "approval": "Owner's 2026-12-07 Phase 6 goal requests security hardening and a crypto-agility roadmap.",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "PRI-H05",
+      "goal": "Count valid ordered sequences when a workspace has older activity",
+      "status": "IMPLEMENTED",
+      "scope": [
+        "features/analytics/product-insights.ts",
+        "features/analytics/__tests__/product-insights.test.ts"
+      ],
+      "checks": [
+        "quality",
+        "secrets",
+        "typecheck",
+        "unit",
+        "integration",
+        "release"
+      ],
+      "acceptance": [
+        "Earlier events do not hide a later Goal, Reality and Problem sequence in a newly created workspace.",
+        "A Principle accepted or revised after Outcome review counts even when another Principle preceded the review.",
+        "Product analytics reads only workspace, event type and timestamp metadata."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-07 Phase 6 goal requests completion of the product roadmap, including product-learning evidence.",
       "evidence": [],
       "blockers": []
     }
@@ -111,7 +149,9 @@
       "boundary": "Browser to Cloudflare TLS",
       "status": "VERIFIED",
       "algorithm": "TLS 1.3 X25519MLKEM768; ECDSA P-256 SHA-256 handshake authentication",
-      "evidence": ["docs/security/CRYPTO_AGILITY.md"]
+      "evidence": [
+        "docs/security/CRYPTO_AGILITY.md"
+      ]
     },
     {
       "boundary": "Cloudflare to VPS origin TLS",
