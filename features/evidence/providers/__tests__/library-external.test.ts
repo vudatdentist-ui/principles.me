@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { libraryExternalSources } from "../library-external";
+import { libraryExternalSources, libraryWebSearchConfigured } from "../library-external";
+
+test("Library health recognizes either web provider without requiring Brave", () => {
+  assert.equal(libraryWebSearchConfigured({ LIBRARY_SEARXNG_URL: "http://searx.test/search" }), true);
+  assert.equal(libraryWebSearchConfigured({ BRAVE_SEARCH_API_KEY: "configured" }), true);
+  assert.equal(libraryWebSearchConfigured({ LIBRARY_SEARXNG_URL: "file:///tmp/config" }), false);
+  assert.equal(libraryWebSearchConfigured({ LIBRARY_SEARXNG_URL: "http://user:pass@searx.test/search" }), false);
+  assert.equal(libraryWebSearchConfigured({}), false);
+});
 
 test("searches public topics and returns distinct web and research citations", async () => {
   const prior = process.env.LIBRARY_SEARXNG_URL;
