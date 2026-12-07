@@ -207,6 +207,21 @@ def self_test():
             self.assertFalse(within("src-other/x","src/"))
         def test_unsafe_probe(self):
             with self.assertRaises(ValueError): probe({"url":"http://localhost/","allowed_hosts":["localhost"]})
+        def test_tls_baseline_requires_verified_group(self):
+            from unittest.mock import patch
+            from tls_baseline import observe
+
+            base = "Protocol version: TLSv1.3\nVerification: OK\nSignature type: rsa_pss_rsae_sha256\n"
+            with patch("tls_baseline.subprocess.run") as run:
+                for group, output in (
+                    ("X25519", "Peer Temp Key: X25519, 253 bits\n"),
+                    ("X25519MLKEM768", "Negotiated TLS1.3 group: X25519MLKEM768\n"),
+                ):
+                    run.return_value = subprocess.CompletedProcess([], 0, base + output)
+                    self.assertEqual(observe("openssl", "example.test:443", group)["status"], "PASS")
+                self.assertEqual(observe("openssl", "example.test:443", "X25519")["status"], "FAIL")
+                run.return_value = subprocess.CompletedProcess([], 1, base + output)
+                self.assertEqual(observe("openssl", "example.test:443", group)["status"], "FAIL")
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(Tests)
     return unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
 

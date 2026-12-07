@@ -24,14 +24,14 @@ Read in this order for material work:
 
 1. `AGENTS.md` — repository map, commands and red zones.
 2. `PROJECT_CONTEXT.md` — current product state, boundaries and production reality.
-3. `docs/product/PHASE_6_ARCHITECTURE.md` — current evolution-system contract.
+3. `docs/harness/PROJECT.md` — current engineering handoff and acceptance sources.
 4. `docs/product/UI_PRINCIPLES.md` — interface constraints.
 5. `docs/product/INTERACTION_DESIGN.md` — interaction semantics.
 6. `docs/product/PRODUCT_MEASUREMENT.md` — product-learning metrics and privacy rules.
 7. `docs/engineering/REVIEW_PROTOCOL.md` — risk-based review and release evidence.
 8. `docs/security/THREAT_MODEL.md` and `docs/security/DATA_RETENTION.md` for auth, privacy, data or organization work.
 
-`docs/product/PHASE_1_ARCHITECTURE.md` through `PHASE_5_ARCHITECTURE.md` are historical delivery records. They explain why durable structures exist but do not override current Phase 6 direction.
+The numbered architecture documents are historical delivery records. Use PROJECT_CONTEXT and the live routes for current product behavior.
 
 ## What this product is
 
@@ -51,7 +51,7 @@ Outcome → Pain / Surprise → Reflection → Principle → Evolve ↺
 Primary authenticated navigation:
 
 ```text
-Me · Organization · Knowledge · Learning
+Library · Journal · My principles · Practice
 ```
 
 ## Core truth invariants

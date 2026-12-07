@@ -33,6 +33,8 @@ The gate checks changed non-document application paths against selected scope an
 
 The schedule is read-only after merge to the default branch. Health probes are only configured public HTTPS endpoints; no credentials, redirects, arbitrary URLs or response-body logging. HTTP success is not complete product health. Missing probes are reported as unconfigured, not green. Investigate failed checks using existing runbooks; no automated production mutation. Review stale state and crypto inventory periodically; classify TLS, storage/backup, identity/signatures and external dependencies, record algorithm/key lifecycle and exact evidence before marking VERIFIED. Use established crypto providers and independent review; do not self-implement PQC. Keep secrets/PII out of state, agent prompts, evidence and logs.
 
+For protocol-specific evidence, use the [read-only TLS baseline](../security/CRYPTO_AGILITY.md#reproduce-the-tls-baseline).
+
 ## Owner activation checklist (not executed by this change)
 
 1. Merge via existing gates; ensure the harness check is required and controlled independently of the agent's write authority.

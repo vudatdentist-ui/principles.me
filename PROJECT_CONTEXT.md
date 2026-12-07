@@ -12,13 +12,7 @@ Me (`/me`), Organization and Learning retain earlier records. The following sect
 
 GitHub `main` is the production release source. The Deploy production workflow verifies each push to `main`, stages that exact commit on Hostinger and checks the public health endpoint for the same SHA. The production environment file and service credentials live on the VPS.
 
-**Status:** Phase 6 — Product Recenter / Evolution Engine — **in progress / production**  
-**Effective date:** 2026-09-14  
-**Completed major phases:** 0–5  
-**Current production UI recenter merge:** `cb88fa9dbfdb3ff9c0c8ed680868a818a1045cc8`  
-**Next major phase after Phase 6:** **not defined**
-
-This file is the current product/architecture source of truth. `AGENTS.md` is the short operating map. Historical Phase 1–5 architecture documents explain durable decisions but do not override this file or the current Phase 6 contract.
+The opening section describes the current workbench. The numbered sections below preserve the earlier evolution records and their invariants. `AGENTS.md` is the short operating map.
 
 ## 1. Mission
 
@@ -84,11 +78,7 @@ The product is not a generic task manager, OKR dashboard, journal, CRM, HR suite
 
 ## 3. Current product surfaces
 
-Authenticated primary navigation is:
-
-```text
-Me · Organization · Knowledge · Learning
-```
+The current workbench navigation is Library, Journal, My principles and Practice. The following sections describe existing records and the earlier Knowledge model.
 
 ### Me
 
