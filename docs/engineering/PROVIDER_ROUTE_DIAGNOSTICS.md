@@ -11,6 +11,8 @@ Observed on 2026-12-07 with production release `b32c4d4d2cf4356d92415a8cda1faa3c
 
 The provider path and app credential must both be verified. The configured public route currently adds a tunnel dependency for a service that already shares a private network with the app. Prefer the private route for traffic between those containers once it has a properly scoped general-use credential and approved model mapping. Treat external clients of the public gateway as a separate service surface. Preserve the owner entitlement boundary, per-user isolation and existing fallback behavior.
 
+On release `2cda26d2b556f034ad6a20fbe77a9fddcd530c23`, the exact-SHA monitor and canonical route checks passed. A books-only smoke on that release returned eight citations. Its stage timings were 704 ms planning, 288 ms book retrieval and 3,523 ms synthesis. The external stage returned immediately because the request disabled comparison. This sample prioritizes model/provider reliability for that workload. [Production deployment](https://github.com/vudatdentist-ui/principles.me/actions/runs/47815416958)
+
 ## Verify a recovery without exposing prompts or credentials
 
 1. Confirm the exact deployed SHA. From the app container, record only the HTTP status and normalized error category for the configured model list and a minimal synthetic response. Check the expected model is listed and the response contains output.
