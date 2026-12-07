@@ -3,12 +3,32 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-H07",
-  "next_action": "Verify the insufficient-evidence path in the browser and on the exact release candidate.",
+  "selected_task": "PRI-R01",
+  "next_action": "Verify the rollback release. Await owner direction before resuming the cancelled optimization.",
   "blockers": [
     "Current product-learning results and Phase 6 acceptance remain to be verified."
   ],
   "tasks": [
+    {
+      "id": "PRI-R01",
+      "goal": "Revert the recent long-term optimization changes from PRs #101 and #102",
+      "status": "IMPLEMENTED",
+      "scope": [
+        "Dockerfile",
+        "features/evidence/library-answer.ts",
+        "scripts/probe-primary-model.mjs",
+        "tests/integration/primary-model-probe.test.ts"
+      ],
+      "checks": ["quality", "secrets", "typecheck", "unit", "build", "integration", "release"],
+      "acceptance": [
+        "The source tree matches b32c4d4d2cf4356d92415a8cda1faa3c55f32bd7 except for this rollback record.",
+        "The normal release pipeline deploys the rollback and verifies production health and Shared Library retrieval."
+      ],
+      "depends_on": [],
+      "approval": "Owner requested removal of the recent optimization work in the 2026-12-07 Codex chat.",
+      "evidence": [],
+      "blockers": []
+    },
     {
       "id": "PRI-H01",
       "goal": "Reconcile Phase 6 verification and closeout",
