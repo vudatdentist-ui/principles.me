@@ -3,8 +3,8 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-H07",
-  "next_action": "Verify the insufficient-evidence path in the browser and on the exact release candidate.",
+  "selected_task": "PRI-H08",
+  "next_action": "Verify Library configuration attestation in production and exercise the recovery runbook in an isolated rehearsal.",
   "blockers": [
     "Current product-learning results and Phase 6 acceptance remain to be verified."
   ],
@@ -168,6 +168,28 @@
       ],
       "depends_on": [],
       "approval": "Owner's 2026-12-07 Phase 6 goal requests the full current product contract.",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "PRI-H08",
+      "goal": "Give operators accurate Library search configuration and current release recovery checks",
+      "status": "IMPLEMENTED",
+      "scope": [
+        "app/api/health/route.ts",
+        "features/evidence/providers/library-external.ts",
+        "features/evidence/providers/__tests__/library-external.test.ts",
+        "docs/engineering/PRODUCTION_RECOVERY.md",
+        "docs/security/CRYPTO_AGILITY.md"
+      ],
+      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "release"],
+      "acceptance": [
+        "Health reports whether the current Library has a valid configured web provider without exposing the endpoint or credentials.",
+        "Harness monitoring checks the readiness body and links to the current evidence-driven recovery procedure.",
+        "Origin crypto capability evidence is recorded separately from the CDN-to-origin connection."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-07 Phase 6 goal requests operator recovery, security and crypto-agility evidence.",
       "evidence": [],
       "blockers": []
     }

@@ -1,4 +1,5 @@
 import { sharedLibrary } from "@/features/evidence/providers/anythingllm-library";
+import { libraryWebSearchConfigured } from "@/features/evidence/providers/library-external";
 import { databaseConfigured } from "@/lib/db/config";
 import { databaseHealth } from "@/lib/db/health";
 import { logEvent } from "@/lib/observability/logger";
@@ -52,6 +53,7 @@ export async function GET(): Promise<Response> {
     litellmConfigured,
     liveSearchConfigured,
     liveSearchReady,
+    libraryWebSearchConfigured: libraryWebSearchConfigured(),
     ...library,
   };
 

@@ -99,12 +99,14 @@
     {
       "id": "public-readiness",
       "url": "https://principles.me/api/health",
+      "expect": { "status": "ok" },
       "allowed_hosts": [
         "principles.me"
       ]
     }
   ],
   "recovery_runbooks": [
+    "docs/engineering/PRODUCTION_RECOVERY.md",
     "docs/engineering/REVIEW_PROTOCOL.md",
     "docs/product/PHASE_1_OPERATIONS.md",
     "PROJECT_CONTEXT.md"

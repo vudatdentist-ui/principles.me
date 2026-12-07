@@ -60,22 +60,39 @@ async function getJson(url: URL, signal: AbortSignal, transport: typeof fetch) {
   return response.json();
 }
 
+function searxEndpoint(value: string | undefined) {
+  const endpoint = value?.trim();
+  if (!endpoint) return null;
+  try {
+    const url = new URL(endpoint);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+export function libraryWebSearchConfigured(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+) {
+  return Boolean(env.BRAVE_SEARCH_API_KEY?.trim() || searxEndpoint(env.LIBRARY_SEARXNG_URL));
+}
+
 async function searchWeb(query: string, signal: AbortSignal, transport: typeof fetch) {
-  const endpoint = process.env.LIBRARY_SEARXNG_URL?.trim();
-  if (!endpoint || process.env.BRAVE_SEARCH_API_KEY?.trim()) {
+  const url = searxEndpoint(process.env.LIBRARY_SEARXNG_URL);
+  if (!url || process.env.BRAVE_SEARCH_API_KEY?.trim()) {
     try {
       const result = await new BraveSearchEvidenceProvider({ fetch: transport }).retrieve({ question: query }, signal);
       const references = result.references.flatMap((item) => {
         const url = item.url && publicUrl(item.url);
         return url ? [{ ...item, url }] : [];
       });
-      if (references.length || !endpoint) return references;
+      if (references.length || !url) return references;
     } catch (error) {
-      if (!endpoint || signal.aborted) throw error;
+      if (!url || signal.aborted) throw error;
     }
   }
-  if (!endpoint) throw new Error("External web search is unavailable");
-  const url = new URL(endpoint);
+  if (!url) throw new Error("External web search is unavailable");
   url.search = new URLSearchParams({ q: query, format: "json", language: "en", categories: "general" }).toString();
   const payload = webResults.parse(await getJson(url, signal, transport));
   if (!payload.results.length && payload.unresponsive_engines?.length) throw new Error("Web engines unavailable");
