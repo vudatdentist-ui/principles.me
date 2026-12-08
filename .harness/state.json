@@ -20,14 +20,17 @@
         "app/api/library/route.ts",
         "features/evidence/library-answer.ts",
         "lib/ai/providers/",
+        "scripts/deploy-production.sh",
         "tests/integration/account-data-lifecycle.test.ts",
+        "tests/integration/production-routing.test.ts",
         "tests/integration/ai-usage-limit.test.ts"
       ],
       "checks": ["quality", "secrets", "typecheck", "unit", "integration", "build", "release"],
       "acceptance": [
         "Direct apex and www traffic cannot reach the app. Cloudflare AOP, web health and both mail directions work.",
         "Concurrent requests share daily Responses and DeepSeek allowances, and exhausted calls stop before transport.",
-        "An authenticated export stays within its session workspace even when the request supplies a different user and workspace."
+        "An authenticated export stays within its session workspace even when the request supplies a different user and workspace.",
+        "After a healthy canary, the AOP upstream name switches before the public exact-SHA check. A failed public check restores the old container."
       ],
       "depends_on": [],
       "approval": "Owner's 2026-12-08 request to harden the VPS, API and AI cost controls and verify web and mail.",

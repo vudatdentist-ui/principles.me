@@ -78,3 +78,18 @@ test("legacy encoded placeholder recovers to the canonical root", () => {
   legacyUrl.pathname = "/";
   assert.equal(legacyUrl.toString(), "https://principles.me/");
 });
+
+test("AOP health checks the stable app name and leaves rollback armed until it passes", () => {
+  const backup = deployScript.indexOf('docker rename "$CONTAINER" "$old_backup"');
+  const promote = deployScript.indexOf('docker rename "$release_container" "$CONTAINER"');
+  const candidateId = deployScript.indexOf('release_container="$release_id"');
+  const verify = deployScript.indexOf('https://principles.me/api/health', promote);
+  const commit = deployScript.indexOf('release_container=""', promote);
+  assert.ok(candidateId >= 0 && candidateId < backup && backup < promote);
+  assert.ok(promote < verify && verify < commit);
+  const cleanup = deployScript.slice(
+    deployScript.indexOf("cleanup()"),
+    deployScript.indexOf("trap cleanup EXIT"),
+  );
+  assert.match(cleanup, /docker rm -f "\$release_container"[\s\S]*docker rename "\$old_backup" "\$CONTAINER"/);
+});

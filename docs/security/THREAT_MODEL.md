@@ -10,6 +10,10 @@ and IPv6 ranges. The Traefik file `principles-origin-gate.yaml` rejects direct
 apex and www requests on 80 and 443. Update both address lists together from
 Cloudflare's official IP feed and verify the public health endpoint, AOP logs,
 direct-origin rejection, and mail delivery after a change.
+The AOP listener resolves the stable Docker name `principles-web`. The deploy
+script moves that name after the canary passes and retains the old container
+until the public exact-SHA check succeeds. A failed public check restores the
+old name. Traefik router priority alone does not switch the AOP upstream.
 
 The app reserves upstream call allowances in PostgreSQL before sending requests.
 The UTC-day defaults are 300 Responses attempts across LiteLLM and Library
