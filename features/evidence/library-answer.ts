@@ -35,7 +35,8 @@ async function libraryObject<T>(request: GenerateObjectRequest<T>, useChatGptPla
     try {
       return await chatgpt.generateObject(request);
     } catch (error) {
-      if (request.signal?.aborted) throw error;
+      if (request.signal?.aborted ||
+        (error instanceof AiProviderError && error.code === "usage_limit")) throw error;
     }
   }
   const apiKey = process.env.LIBRARY_OPENAI_API_KEY?.trim();
@@ -47,7 +48,8 @@ async function libraryObject<T>(request: GenerateObjectRequest<T>, useChatGptPla
     try {
       return await gpt.generateObject(request);
     } catch (error) {
-      if (request.signal?.aborted) throw error;
+      if (request.signal?.aborted ||
+        (error instanceof AiProviderError && error.code === "usage_limit")) throw error;
     }
   }
   return createAiProvider().generateObject(request);
@@ -97,7 +99,10 @@ export async function answerFromLibrary(
       { role: "user", content: query },
     ],
     parse: (value) => queriesSchema.parse(value),
-  }, useChatGptPlan).catch(() => null);
+  }, useChatGptPlan).catch((error) => {
+    if (error instanceof AiProviderError && error.code === "usage_limit") throw error;
+    return null;
+  });
   const queries = plan ? [query, ...plan.queries] : fallbackQueries;
   const [results, { references: external, ...externalSearch }] = await Promise.all([
     Promise.all(queries.map((text) => library.search(text, signal, 14))),

@@ -3,6 +3,7 @@ export type AiProviderErrorCode =
   | "timeout"
   | "unauthorized"
   | "rate_limited"
+  | "usage_limit"
   | "provider_error"
   | "invalid_response"
   | "invalid_model_output";
