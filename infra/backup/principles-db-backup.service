@@ -1,0 +1,18 @@
+[Unit]
+Description=Encrypted off-VPS PostgreSQL backup for Principles.me
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+RuntimeDirectory=principles-db-backup
+RuntimeDirectoryMode=0700
+Environment=RCLONE_CONFIG=/etc/principles-backup/rclone.conf
+Environment=RESTIC_REPOSITORY=rclone:backup_drive:PRINCIPLES_PRIVATE_BACKUPS/postgres
+Environment=RESTIC_PASSWORD_FILE=/etc/principles-backup/restic-password
+ExecStartPre=/usr/bin/test -s /etc/principles-backup/rclone.conf
+ExecStart=/bin/bash /usr/local/lib/principles-backup/principles-db-backup.sh
+TimeoutStartSec=20min
+Nice=10

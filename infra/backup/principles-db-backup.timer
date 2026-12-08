@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily off-VPS PostgreSQL backup for Principles.me
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Bangkok
+Persistent=true
+Unit=principles-db-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -3,13 +3,29 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-F01",
-  "next_action": "Verify the minimum-privilege release workflow and TLS evidence. Measure the next candidate before proposing a port or granting unattended writes.",
+  "selected_task": "PRI-O01",
+  "next_action": "Authorize a dedicated backup Drive remote, then verify scheduled snapshot freshness and an isolated restore before relying on recovery.",
   "blockers": [
-    "Cloudflare-to-origin negotiated TLS and independently stored backup recovery remain unverified.",
-    "Unattended agent write access needs independent branch and deploy enforcement."
+    "Cloudflare-to-origin negotiated TLS and the scheduled backup to Drive remain unverified.",
+    "Main requires a PR and GitHub Actions checks. Agent autonomy still needs independent workflow ownership and separated credentials."
   ],
   "tasks": [
+    {
+      "id": "PRI-O01",
+      "goal": "Protect main and make encrypted offsite PostgreSQL recovery reproducible",
+      "status": "IMPLEMENTED",
+      "scope": ["infra/backup/"],
+      "checks": ["quality", "secrets", "integration", "release"],
+      "acceptance": [
+        "The active GitHub ruleset requires unique CI checks and permits the reviewed merge path.",
+        "An encrypted copy from outside the VPS restores to isolated PostgreSQL.",
+        "Nightly backup is enabled only after a separate writable remote and a successful restore."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-08 request to complete the operating controls.",
+      "evidence": [],
+      "blockers": []
+    },
     {
       "id": "PRI-F01",
       "goal": "Establish verifiable operating boundaries for the current workbench",
