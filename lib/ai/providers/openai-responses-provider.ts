@@ -1,5 +1,6 @@
 import type { AiProvider } from "./ai-provider";
 import { AiProviderError, providerHttpError } from "./provider-error";
+import { reserveAiCall } from "./usage-limit";
 import { parseJsonSseStream } from "./stream-parser";
 import type {
   AiRequest,
@@ -300,6 +301,8 @@ export class OpenAIResponsesProvider implements AiProvider {
         retryable: false,
       });
     }
+    await reserveAiCall("responses", this.id);
+    signal.throwIfAborted();
     const response = await this.fetchImpl(`${this.baseUrl}/responses`, {
       body: JSON.stringify(this.requestBody(request, stream, structured)),
       headers: {

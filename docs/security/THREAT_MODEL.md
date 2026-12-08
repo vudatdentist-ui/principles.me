@@ -3,6 +3,20 @@
 **Status:** current baseline  
 **Scope:** production web application, personal/organization Workspaces, PostgreSQL, AI/evidence providers and deployment path.
 
+The apex and www share the VPS with DNS-only webmail. The VPS service
+`principles-origin-firewall.service` loads `/etc/principles-origin-firewall.nft`
+before Docker and restricts the apex AOP listener on 9443 to Cloudflare's IPv4
+and IPv6 ranges. The Traefik file `principles-origin-gate.yaml` rejects direct
+apex and www requests on 80 and 443. Update both address lists together from
+Cloudflare's official IP feed and verify the public health endpoint, AOP logs,
+direct-origin rejection, and mail delivery after a change.
+
+The app reserves upstream call allowances in PostgreSQL before sending requests.
+The UTC-day defaults are 300 Responses attempts across LiteLLM and Library
+OpenAI routes and 100 DeepSeek attempts. Retries and actual fallback calls each
+use a slot. These are request-count limits. Provider billing, proxy-internal
+retries and other apps have their own controls.
+
 ## 1. Sensitive assets
 
 Highest-sensitivity product data includes:

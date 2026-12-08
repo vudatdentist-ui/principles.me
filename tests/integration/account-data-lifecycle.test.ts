@@ -138,6 +138,15 @@ test("account export/delete routes enforce origin, re-authentication and explici
       desiredState: "A route-level export goal.",
       workspaceId: account.workspaceId,
     });
+    const otherAccount = await createAccount({
+      email: "other-route-privacy@example.com",
+      passwordHash: await hashPassword(password),
+    });
+    await createGoal({
+      createdByUserId: otherAccount.userId,
+      desiredState: "Another workspace private goal.",
+      workspaceId: otherAccount.workspaceId,
+    });
     const sessionToken = await createSession(account.userId);
 
     const untrusted = await exportAccountRoute(
@@ -158,12 +167,17 @@ test("account export/delete routes enforce origin, re-authentication and explici
     assert.equal(wrongPassword.status, 401);
 
     const exported = await exportAccountRoute(
-      accountRequest("/api/account/export", sessionToken, { password }),
+      accountRequest("/api/account/export", sessionToken, {
+        password,
+        workspaceId: otherAccount.workspaceId,
+        userId: otherAccount.userId,
+      }),
     );
     assert.equal(exported.status, 200);
     assert.match(exported.headers.get("content-disposition") ?? "", /principles-export-/);
     const exportedText = await exported.text();
     assert.match(exportedText, /route-level export goal/i);
+    assert.doesNotMatch(exportedText, /another workspace private goal/i);
     assert.equal(exportedText.includes("password_hash"), false);
     assert.equal(exportedText.includes("token_hash"), false);
 

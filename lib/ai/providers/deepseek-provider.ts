@@ -3,6 +3,7 @@ import {
   AiProviderError,
   providerHttpError,
 } from "./provider-error";
+import { reserveAiCall } from "./usage-limit";
 import { parseJsonSseStream } from "./stream-parser";
 import type {
   AiRequest,
@@ -363,6 +364,8 @@ export class DeepSeekProvider implements AiProvider {
       });
     }
 
+    await reserveAiCall("deepseek", this.id);
+    signal.throwIfAborted();
     const body = this.requestBody(request, stream, structured);
     const response = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
       body: JSON.stringify(body),

@@ -3,13 +3,37 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-O01",
-  "next_action": "Authorize a dedicated backup Drive remote, then verify scheduled snapshot freshness and an isolated restore before relying on recovery.",
+  "selected_task": "PRI-S01",
+  "next_action": "Verify the AI allowance and tenant isolation in CI, then confirm the exact production release and authenticated Library smoke.",
   "blockers": [
     "Cloudflare-to-origin negotiated TLS and the scheduled backup to Drive remain unverified.",
     "Main requires a PR and GitHub Actions checks. Agent autonomy still needs independent workflow ownership and separated credentials."
   ],
   "tasks": [
+    {
+      "id": "PRI-S01",
+      "goal": "Reduce origin bypass and app-wide AI cost exposure while verifying tenant isolation.",
+      "status": "IMPLEMENTED",
+      "scope": [
+        ".env.example",
+        "app/api/ask/route.ts",
+        "app/api/library/route.ts",
+        "features/evidence/library-answer.ts",
+        "lib/ai/providers/",
+        "tests/integration/account-data-lifecycle.test.ts",
+        "tests/integration/ai-usage-limit.test.ts"
+      ],
+      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "build", "release"],
+      "acceptance": [
+        "Direct apex and www traffic cannot reach the app. Cloudflare AOP, web health and both mail directions work.",
+        "Concurrent requests share daily Responses and DeepSeek allowances, and exhausted calls stop before transport.",
+        "An authenticated export stays within its session workspace even when the request supplies a different user and workspace."
+      ],
+      "depends_on": [],
+      "approval": "Owner's 2026-12-08 request to harden the VPS, API and AI cost controls and verify web and mail.",
+      "evidence": [],
+      "blockers": []
+    },
     {
       "id": "PRI-O01",
       "goal": "Protect main and make encrypted offsite PostgreSQL recovery reproducible",

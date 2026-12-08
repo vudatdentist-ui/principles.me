@@ -15,6 +15,11 @@ type ProviderOptions = {
   timeoutMs?: number;
 };
 
+function stopsFallback(error: unknown): boolean {
+  return error instanceof AiProviderError &&
+    (error.code === "aborted" || error.code === "usage_limit");
+}
+
 class FallbackAiProvider implements AiProvider {
   readonly id = "litellm-with-deepseek-fallback";
 
@@ -36,7 +41,7 @@ class FallbackAiProvider implements AiProvider {
     try {
       return await this.primary.generateObject(request);
     } catch (error) {
-      if (error instanceof AiProviderError && error.code === "aborted") {
+      if (stopsFallback(error)) {
         throw error;
       }
       this.reportFallback("generateObject", error);
@@ -62,7 +67,7 @@ class FallbackAiProvider implements AiProvider {
     try {
       return await this.primary.generateText(request);
     } catch (error) {
-      if (error instanceof AiProviderError && error.code === "aborted") {
+      if (stopsFallback(error)) {
         throw error;
       }
       this.reportFallback("generateText", error);
@@ -79,7 +84,7 @@ class FallbackAiProvider implements AiProvider {
       }
       return;
     } catch (error) {
-      if (emitted || (error instanceof AiProviderError && error.code === "aborted")) {
+      if (emitted || stopsFallback(error)) {
         throw error;
       }
       this.reportFallback("streamText", error);

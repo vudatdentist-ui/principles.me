@@ -191,6 +191,7 @@ function safeError(error: unknown): {
       invalid_response: "The AI returned an invalid response.",
       provider_error: "The AI service is temporarily unavailable.",
       rate_limited: "The AI service is busy. Please try again.",
+      usage_limit: "The daily AI usage limit has been reached.",
       timeout: "The AI service took too long to respond.",
       unauthorized: "The AI service is not configured correctly.",
     };
