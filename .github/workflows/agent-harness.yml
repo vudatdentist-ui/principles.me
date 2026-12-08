@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
+    name: Principles Harness
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
