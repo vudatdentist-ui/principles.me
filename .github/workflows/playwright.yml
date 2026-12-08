@@ -24,8 +24,8 @@ jobs:
       AUTH_ATTEMPTS_PER_15_MINUTES: 100
       AUTH_EMAIL_VERIFICATION_MODE: optional
       AUTH_SIGNUP_MODE: open
-      DEEPSEEK_API_KEY: phase2-e2e-key
-      DEEPSEEK_BASE_URL: http://127.0.0.1:4111
+      LITELLM_API_KEY: phase2-e2e-key
+      LITELLM_BASE_URL: http://127.0.0.1:4111/v1
       POSTGRES_DB: postgres
       POSTGRES_HOST: 127.0.0.1
       POSTGRES_PASSWORD: principles_e2e
@@ -48,14 +48,14 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Apply database migrations
         run: pnpm db:migrate
-      - name: Start deterministic DeepSeek fixture
+      - name: Start deterministic Responses fixture
         shell: bash
         run: |
           set -Eeuo pipefail
-          node scripts/mock-deepseek.mjs > /tmp/principles-mock-deepseek.log 2>&1 &
-          echo $! > /tmp/principles-mock-deepseek.pid
+          node scripts/mock-responses.mjs > /tmp/principles-mock-responses.log 2>&1 &
+          echo $! > /tmp/principles-mock-responses.pid
           sleep 1
-          grep -q 'MOCK_DEEPSEEK_READY=1' /tmp/principles-mock-deepseek.log
+          grep -q 'MOCK_RESPONSES_READY=1' /tmp/principles-mock-responses.log
       - name: Install Chromium browser
         run: pnpm exec playwright install --with-deps chromium
       - name: Run browser smoke tests
@@ -67,13 +67,13 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
-      - name: Stop deterministic DeepSeek fixture
+      - name: Stop deterministic Responses fixture
         if: always()
         shell: bash
         run: |
-          if [ -f /tmp/principles-mock-deepseek.pid ]; then
-            kill "$(cat /tmp/principles-mock-deepseek.pid)" 2>/dev/null || true
-            rm -f /tmp/principles-mock-deepseek.pid
+          if [ -f /tmp/principles-mock-responses.pid ]; then
+            kill "$(cat /tmp/principles-mock-responses.pid)" 2>/dev/null || true
+            rm -f /tmp/principles-mock-responses.pid
           fi
       - name: Stop PostgreSQL
         if: always()

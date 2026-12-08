@@ -3,13 +3,45 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-S01",
-  "next_action": "Verify the AI allowance and tenant isolation in CI, then confirm the exact production release and authenticated Library smoke.",
+  "selected_task": "PRI-S02",
+  "next_action": "Verify the restricted LiteLLM key, exact production release, and authenticated Library from the public entry URL.",
   "blockers": [
     "Cloudflare-to-origin negotiated TLS and the scheduled backup to Drive remain unverified.",
     "Main requires a PR and GitHub Actions checks. Agent autonomy still needs independent workflow ownership and separated credentials."
   ],
   "tasks": [
+    {
+      "id": "PRI-S02",
+      "goal": "Use a scoped LiteLLM credential for the entire app and restore the authenticated Library entry URL.",
+      "status": "IMPLEMENTED",
+      "scope": [
+        ".env.example",
+        "app/api/ask/route.ts",
+        "app/api/health/route.ts",
+        "app/api/library/route.ts",
+        "features/evidence/library-answer.ts",
+        "features/learning/ai.ts",
+        "features/people/ai.ts",
+        "features/people/execution-ai.ts",
+        "features/people/__tests__/ai.test.ts",
+        "lib/ai/providers/",
+        "scripts/deploy-production.sh",
+        "scripts/mock-deepseek.mjs",
+        "scripts/mock-responses.mjs",
+        "tests/integration/ai-usage-limit.test.ts",
+        "tests/integration/practice-library.test.ts"
+      ],
+      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "build", "release"],
+      "acceptance": [
+        "Ask, Library and coaching all use the same model-scoped LiteLLM key.",
+        "The DeepSeek transport and its configuration are removed from the application.",
+        "The public Library hostname opens the authenticated Library while AnythingLLM stays query-only."
+      ],
+      "depends_on": [],
+      "approval": "Owner requested a dedicated LiteLLM key, removal of DeepSeek and repair of the Library URL.",
+      "evidence": [],
+      "blockers": []
+    },
     {
       "id": "PRI-S01",
       "goal": "Reduce origin bypass and app-wide AI cost exposure while verifying tenant isolation.",

@@ -197,8 +197,7 @@ export async function generateDiagnosisProposal(input: {
     modelName:
       metadata?.model ??
       process.env.LITELLM_MODEL ??
-      process.env.DEEPSEEK_MODEL ??
-      "deepseek-chat",
+      null,
     modelProvider: provider.id,
   };
 }
@@ -249,8 +248,7 @@ export async function generateDesignProposal(input: {
     modelName:
       metadata?.model ??
       process.env.LITELLM_MODEL ??
-      process.env.DEEPSEEK_MODEL ??
-      "deepseek-chat",
+      null,
     modelProvider: provider.id,
   };
 }

@@ -301,7 +301,7 @@ export class OpenAIResponsesProvider implements AiProvider {
         retryable: false,
       });
     }
-    await reserveAiCall("responses", this.id);
+    await reserveAiCall(this.id);
     signal.throwIfAborted();
     const response = await this.fetchImpl(`${this.baseUrl}/responses`, {
       body: JSON.stringify(this.requestBody(request, stream, structured)),
