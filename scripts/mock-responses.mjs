@@ -2,7 +2,7 @@
 
 import http from "node:http";
 
-const port = Number(process.env.MOCK_DEEPSEEK_PORT || 4111);
+const port = Number(process.env.MOCK_RESPONSES_PORT || 4111);
 
 function json(response, status, body) {
   response.writeHead(status, { "content-type": "application/json" });
@@ -67,8 +67,8 @@ function learningPattern(userContent) {
 }
 
 function completionFor(body) {
-  const messages = Array.isArray(body?.messages) ? body.messages : [];
-  const system = String(messages.find((item) => item?.role === "system")?.content || "");
+  const messages = Array.isArray(body?.input) ? body.input : [];
+  const system = String(body?.instructions || "");
   const user = String(messages.findLast((item) => item?.role === "user")?.content || "");
 
   if (system.includes("Goal Discovery capability")) {
@@ -133,7 +133,7 @@ function completionFor(body) {
 }
 
 const server = http.createServer((request, response) => {
-  if (request.method !== "POST" || request.url !== "/chat/completions") {
+  if (request.method !== "POST" || request.url !== "/v1/responses") {
     json(response, 404, { error: "not found" });
     return;
   }
@@ -153,16 +153,16 @@ const server = http.createServer((request, response) => {
     }
     const content = JSON.stringify(completionFor(body));
     json(response, 200, {
-      choices: [{ message: { content, role: "assistant" } }],
-      id: "mock-deepseek-phase4",
-      model: "mock-deepseek",
-      usage: { completion_tokens: 70, prompt_tokens: 70, total_tokens: 140 },
+      output: [{ type: "message", content: [{ type: "output_text", text: content }] }],
+      id: "mock-responses-phase4",
+      model: "mock-responses",
+      usage: { output_tokens: 70, input_tokens: 70, total_tokens: 140 },
     });
   });
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`MOCK_DEEPSEEK_READY=1 port=${port}`);
+  console.log(`MOCK_RESPONSES_READY=1 port=${port}`);
 });
 
 function shutdown() {

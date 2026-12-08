@@ -16,10 +16,11 @@ until the public exact-SHA check succeeds. A failed public check restores the
 old name. Traefik router priority alone does not switch the AOP upstream.
 
 The app reserves upstream call allowances in PostgreSQL before sending requests.
-The UTC-day defaults are 300 Responses attempts across LiteLLM and Library
-OpenAI routes and 100 DeepSeek attempts. Retries and actual fallback calls each
-use a slot. These are request-count limits. Provider billing, proxy-internal
-retries and other apps have their own controls.
+The UTC-day default is 300 Responses attempts across the application and
+Library. Retries each use a slot. The app uses a dedicated LiteLLM key scoped to
+its model. Provider billing, proxy-internal retries and other apps have their
+own controls. The public Library hostname sends visitors to the authenticated
+Library page. The AnythingLLM service exposes only its internal retrieval API.
 
 ## 1. Sensitive assets
 
@@ -48,7 +49,7 @@ application repositories
 PostgreSQL
 
 server → private RAGFlow
-server → LiteLLM/OpenAI-compatible route / DeepSeek fallback
+server → LiteLLM Responses
 server → Brave public search
 CI/GitHub → production VPS over SSH
 ```

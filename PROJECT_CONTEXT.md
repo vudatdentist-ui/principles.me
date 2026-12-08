@@ -142,7 +142,7 @@ See `docs/product/PRODUCT_MEASUREMENT.md`.
 - Workspace authorization/provenance constraints and safe browser projections;
 - Organization Workspaces with owner/member governance;
 - Activity Events and user-reviewed AI Suggestions;
-- LiteLLM/OpenAI-compatible primary model path with DeepSeek fallback;
+- LiteLLM Responses with a dedicated application key;
 - RAGFlow private retrieval and optional Brave public search kept at separate privacy boundaries;
 - checksum-bound append-only migrations and DB-aware health;
 - self-contained production Node runtime;

@@ -36,8 +36,8 @@ test("Goal Discovery is ready after required discovery fields even without a mea
 });
 
 test("Goal Discovery does not call the provider after required fields are complete", () => {
-  const previous = process.env.DEEPSEEK_API_KEY;
-  process.env.DEEPSEEK_API_KEY = "configured";
+  const previous = process.env.LITELLM_API_KEY;
+  process.env.LITELLM_API_KEY = "configured";
   try {
     assert.equal(
       shouldUseGoalDiscoveryProvider({ ...complete, measures: "" }),
@@ -45,16 +45,16 @@ test("Goal Discovery does not call the provider after required fields are comple
     );
   } finally {
     if (previous === undefined) {
-      delete process.env.DEEPSEEK_API_KEY;
+      delete process.env.LITELLM_API_KEY;
     } else {
-      process.env.DEEPSEEK_API_KEY = previous;
+      process.env.LITELLM_API_KEY = previous;
     }
   }
 });
 
 test("Goal Discovery uses deterministic fallback without an API key", () => {
-  const previous = process.env.DEEPSEEK_API_KEY;
-  delete process.env.DEEPSEEK_API_KEY;
+  const previous = process.env.LITELLM_API_KEY;
+  delete process.env.LITELLM_API_KEY;
   try {
     assert.equal(
       shouldUseGoalDiscoveryProvider({ ...complete, successConditions: "" }),
@@ -62,9 +62,9 @@ test("Goal Discovery uses deterministic fallback without an API key", () => {
     );
   } finally {
     if (previous === undefined) {
-      delete process.env.DEEPSEEK_API_KEY;
+      delete process.env.LITELLM_API_KEY;
     } else {
-      process.env.DEEPSEEK_API_KEY = previous;
+      process.env.LITELLM_API_KEY = previous;
     }
   }
 });

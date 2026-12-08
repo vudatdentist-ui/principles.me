@@ -7,7 +7,6 @@ import { optionalSession } from "@/features/auth/session";
 import { answerFromLibrary } from "@/features/evidence/library-answer";
 import { sharedLibrary } from "@/features/evidence/providers/anythingllm-library";
 import { AiProviderError } from "@/lib/ai/providers/provider-error";
-import { db } from "@/lib/db/client";
 import {
   consumeRateLimit,
   workspaceRateScope,
@@ -60,10 +59,7 @@ export async function POST(request: Request) {
   try {
     const library = sharedLibrary();
     if (!library) return json({ error: "disabled" }, 503);
-    const owner = process.env.LIBRARY_CHATGPT_OWNER_EMAIL?.trim().toLowerCase();
-    const useChatGptPlan = Boolean(owner && session.user.email.toLowerCase() === owner &&
-      (await db()`SELECT 1 FROM users WHERE id = ${session.user.id} AND email_verified_at IS NOT NULL`).length);
-    return json(await answerFromLibrary(library, parsed.data.query, parsed.data.locale, request.signal, useChatGptPlan, parsed.data.includeExternal));
+    return json(await answerFromLibrary(library, parsed.data.query, parsed.data.locale, request.signal, parsed.data.includeExternal));
   } catch (error) {
     if (error instanceof AiProviderError && error.code === "usage_limit") {
       return json({ error: "limit" }, 429);

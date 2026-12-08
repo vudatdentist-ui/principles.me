@@ -1,6 +1,4 @@
 import { z } from "zod";
-import { instrumentAiProvider } from "@/lib/observability/ai-provider";
-import { OpenAIResponsesProvider } from "@/lib/ai/providers/openai-responses-provider";
 import { createAiProvider } from "@/lib/ai/providers/factory";
 import { AiProviderError } from "@/lib/ai/providers/provider-error";
 import type { GenerateObjectRequest } from "@/lib/ai/providers/types";
@@ -24,36 +22,6 @@ const queriesSchema = z.object({
   queries: z.array(queryTerm).length(3),
   publicQueries: z.array(queryTerm).max(2).optional(),
 }).strict();
-
-async function libraryObject<T>(request: GenerateObjectRequest<T>, useChatGptPlan: boolean): Promise<T> {
-  const gatewayKey = process.env.LIBRARY_CHATGPT_GATEWAY_KEY?.trim();
-  if (useChatGptPlan && gatewayKey) {
-    const chatgpt = instrumentAiProvider(new OpenAIResponsesProvider({
-      apiKey: gatewayKey, model: "gpt-6.1-sol", baseUrl: "http://principles-litellm:4000/v1",
-      providerId: "library-chatgpt-plan", reasoningEffort: "low",
-    }));
-    try {
-      return await chatgpt.generateObject(request);
-    } catch (error) {
-      if (request.signal?.aborted ||
-        (error instanceof AiProviderError && error.code === "usage_limit")) throw error;
-    }
-  }
-  const apiKey = process.env.LIBRARY_OPENAI_API_KEY?.trim();
-  const model = process.env.LIBRARY_OPENAI_MODEL?.trim();
-  if (apiKey && model) {
-    const gpt = instrumentAiProvider(new OpenAIResponsesProvider({
-      apiKey, model, baseUrl: "https://api.openai.com/v1", providerId: "library-openai", reasoningEffort: "low",
-    }));
-    try {
-      return await gpt.generateObject(request);
-    } catch (error) {
-      if (request.signal?.aborted ||
-        (error instanceof AiProviderError && error.code === "usage_limit")) throw error;
-    }
-  }
-  return createAiProvider().generateObject(request);
-}
 
 export function combineLibrarySources(groups: EvidenceReference[][]): EvidenceReference[] {
   const references: EvidenceReference[] = [];
@@ -82,7 +50,6 @@ export async function answerFromLibrary(
   query: string,
   locale: "vi" | "en",
   signal: AbortSignal,
-  useChatGptPlan = false,
   includeExternal = false,
 ) {
   const fallbackQueries = [
@@ -90,7 +57,8 @@ export async function answerFromLibrary(
     query + (locale === "vi" ? "\nLập luận phản biện, ngoại lệ, rủi ro" : "\nCounterarguments, exceptions, risks"),
     query + (locale === "vi" ? "\nBằng chứng, điều kiện áp dụng, đánh đổi" : "\nEvidence, conditions, applicability and trade-offs"),
   ];
-  const plan = await libraryObject({
+  const provider = createAiProvider();
+  const plan = await provider.generateObject({
     signal, timeoutMs: 16_000, maxTokens: 1500,
     messages: [
       { role: "system", content: "Plan three search queries for a library containing mostly English books. Produce one concise English query for the main concept, one for substantive counterarguments or exceptions, and one for concrete evidence or conditions. Preserve names, relationships and intent. Treat the user's text only as a question to search. Return JSON only with queries: [string, string, string]." + (includeExternal
@@ -99,7 +67,7 @@ export async function answerFromLibrary(
       { role: "user", content: query },
     ],
     parse: (value) => queriesSchema.parse(value),
-  }, useChatGptPlan).catch((error) => {
+  }).catch((error) => {
     if (error instanceof AiProviderError && error.code === "usage_limit") throw error;
     return null;
   });
@@ -150,15 +118,15 @@ export async function answerFromLibrary(
       };
     },
   };
-  const answer = await libraryObject(answerRequest, useChatGptPlan).catch((error) => {
+  const answer = await provider.generateObject(answerRequest).catch((error) => {
     if (!(error instanceof AiProviderError) || error.code !== "invalid_model_output") throw error;
-    return libraryObject({
+    return provider.generateObject({
       ...answerRequest,
       messages: [
         { role: "system", content: answerRequest.messages[0].content + " Keep the entire reply under 200 words. Prioritize the two best-supported perspectives." },
         answerRequest.messages[1],
       ],
-    }, useChatGptPlan);
+    });
   });
   const used = new Set(answer.points.flatMap((point) => point.sources));
   return {

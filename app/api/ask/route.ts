@@ -272,11 +272,10 @@ export async function POST(request: Request): Promise<Response> {
         const citationGuard = createCitationGuard(allowedKeys);
         const evidence = formatEvidence(references);
         const provider = createAiProvider({
-          maxTokens: Number(process.env.LITELLM_MAX_TOKENS || process.env.DEEPSEEK_MAX_TOKENS || 2200),
+          maxTokens: Number(process.env.LITELLM_MAX_TOKENS || 2200),
         });
 
         for await (const rawToken of provider.streamText({
-          maxTokens: Number(process.env.DEEPSEEK_MAX_TOKENS || 2200),
           messages: [
             {
               content:

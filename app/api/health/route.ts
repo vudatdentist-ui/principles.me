@@ -25,7 +25,6 @@ export async function GET(): Promise<Response> {
   const dbHealth = dbConfigured
     ? await databaseHealth()
     : { reachable: false, schemaReady: false };
-  const deepseekConfigured = Boolean(process.env.DEEPSEEK_API_KEY?.trim());
   const litellmConfigured = Boolean(
     process.env.LITELLM_API_KEY?.trim() &&
       process.env.LITELLM_BASE_URL?.trim(),
@@ -40,7 +39,7 @@ export async function GET(): Promise<Response> {
     dbConfigured &&
     dbHealth.reachable &&
     dbHealth.schemaReady &&
-    (deepseekConfigured || litellmConfigured) &&
+    litellmConfigured &&
     library.libraryConfigurationValid &&
     liveSearchReady;
   const version = process.env.APP_VERSION?.trim() || "development";
@@ -48,7 +47,6 @@ export async function GET(): Promise<Response> {
     databaseConfigured: dbConfigured,
     databaseReady: dbHealth.reachable,
     databaseSchemaReady: dbHealth.schemaReady,
-    deepseekConfigured,
     litellmConfigured,
     liveSearchConfigured,
     liveSearchReady,
