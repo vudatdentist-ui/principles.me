@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   lint:
+    name: Principles Lint
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
