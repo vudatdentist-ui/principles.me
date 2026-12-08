@@ -59,6 +59,11 @@ cleanup() {
   if [ -n "$release_container" ]; then
     docker rm -f "$release_container" >/dev/null 2>&1 || true
   fi
+  if [ -n "$old_backup" ] && docker inspect "$old_backup" >/dev/null 2>&1; then
+    if ! docker inspect "$CONTAINER" >/dev/null 2>&1; then
+      docker rename "$old_backup" "$CONTAINER" >/dev/null || true
+    fi
+  fi
   if [ -n "$restore_database" ] && [ -n "${postgres_password:-}" ] && [ -n "${postgres_user:-}" ]; then
     docker run --rm \
       --network "$DATA_NETWORK" \
@@ -66,11 +71,6 @@ cleanup() {
       "$DB_IMAGE" \
       dropdb --if-exists -h "$DB_CONTAINER" -U "$postgres_user" "$restore_database" \
       >/dev/null 2>&1 || true
-  fi
-  if [ -n "$old_backup" ] && docker inspect "$old_backup" >/dev/null 2>&1; then
-    if ! docker inspect "$CONTAINER" >/dev/null 2>&1; then
-      docker rename "$old_backup" "$CONTAINER" >/dev/null 2>&1 || true
-    fi
   fi
 }
 trap cleanup EXIT
@@ -312,6 +312,27 @@ create_app_container "$release_container" \
 
 wait_for_health "$release_container" || fail 'Release container did not become healthy.'
 
+running_image_id="$(docker inspect -f '{{.Image}}' "$release_container")"
+latest_image_id="$(docker image inspect -f '{{.Id}}' "$IMAGE")"
+[ "$running_image_id" = "$latest_image_id" ] || fail 'Release container is not using the image that was just built.'
+
+app_networks=" $(docker inspect -f '{{range $net, $cfg := .NetworkSettings.Networks}}{{$net}} {{end}}' "$release_container") "
+case "$app_networks" in *" coolify "*) ;; *) fail 'Release container is missing the coolify network.' ;; esac
+case "$app_networks" in *" $DATA_NETWORK "*) ;; *) fail 'Release container is missing the private data network.' ;; esac
+
+# The apex AOP listener resolves the stable Docker name directly. Keep the
+# running old container for cached connections and rollback until public verification.
+# Use the candidate ID so cleanup can remove it even after its name changes.
+release_id="$(docker inspect -f '{{.Id}}' "$release_container")"
+release_container="$release_id"
+if docker inspect "$CONTAINER" >/dev/null 2>&1; then
+  old_backup="principles-web-old-${short_sha}"
+  docker rm -f "$old_backup" >/dev/null 2>&1 || true
+  docker rename "$CONTAINER" "$old_backup"
+fi
+
+docker rename "$release_container" "$CONTAINER"
+
 public_ready=0
 for _attempt in $(seq 1 30); do
   public_health="$(curl --fail --silent --show-error --max-time 10 https://principles.me/api/health 2>/dev/null || true)"
@@ -322,23 +343,8 @@ for _attempt in $(seq 1 30); do
   fi
   sleep 2
 done
-[ "$public_ready" = '1' ] || fail 'Traefik did not route public traffic to the healthy release.'
+[ "$public_ready" = '1' ] || fail 'Public origin did not report the healthy release. Restoring the previous container.'
 
-running_image_id="$(docker inspect -f '{{.Image}}' "$release_container")"
-latest_image_id="$(docker image inspect -f '{{.Id}}' "$IMAGE")"
-[ "$running_image_id" = "$latest_image_id" ] || fail 'Release container is not using the image that was just built.'
-
-app_networks=" $(docker inspect -f '{{range $net, $cfg := .NetworkSettings.Networks}}{{$net}} {{end}}' "$release_container") "
-case "$app_networks" in *" coolify "*) ;; *) fail 'Release container is missing the coolify network.' ;; esac
-case "$app_networks" in *" $DATA_NETWORK "*) ;; *) fail 'Release container is missing the private data network.' ;; esac
-
-if docker inspect "$CONTAINER" >/dev/null 2>&1; then
-  old_backup="principles-web-old-${short_sha}"
-  docker rm -f "$old_backup" >/dev/null 2>&1 || true
-  docker rename "$CONTAINER" "$old_backup"
-fi
-
-docker rename "$release_container" "$CONTAINER"
 release_container=""
 
 if [ -n "$old_backup" ]; then
