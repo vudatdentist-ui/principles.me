@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("a reader can inspect a source and bring the synthesis into a private reflection", async ({
   page,
-}) => {
+}, info) => {
   const signup = await page.request.post("/api/auth/signup", {
     headers: { origin: "http://127.0.0.1:3000" },
     data: {
@@ -13,6 +13,22 @@ test("a reader can inspect a source and bring the synthesis into a private refle
   expect(signup.status()).toBe(201);
   const title = "Decision Journal",
     snippet = "Write the expected outcome first.";
+  const question = "How can I review a decision? " + "Compare the evidence and check what changed. ".repeat(20).trim();
+  const summary = "Compare the result with what you expected. ".repeat(45).trim();
+  const points = [
+    { title: "Write the prediction first", text: "Record your assumptions before making the decision. ".repeat(34).trim(), sources: ["R1"] },
+    { title: "Compare the evidence", text: "Look for alternative explanations as you review the result. ".repeat(28).trim(), sources: ["R1"] },
+    { title: "Review the outcome", text: "Ask what evidence would make you change your mind. ".repeat(34).trim(), sources: ["R1"] },
+  ];
+  const limits = "A single decision offers limited evidence about the process. ".repeat(15).trim();
+  const url = "https://example.test/decision-journal";
+  const draft = [
+    question, summary,
+    ...points.map((point) => [point.title, point.text, "R1"].join("\n")),
+    `Limits of the evidence\n${limits}`,
+    `Sources used\nR1 · ${title} · 24 · ${url}`,
+  ].join("\n\n");
+  expect(draft.length).toBeGreaterThan(8000);
   await page.route("**/api/library", (route) =>
     route.fulfill({
       json:
@@ -20,9 +36,9 @@ test("a reader can inspect a source and bring the synthesis into a private refle
           ? { books: [title], canImport: false }
           : {
               answer: {
-                summary: "Compare the result with what you expected.",
-                points: [{ title: "Write the prediction first", text: snippet, sources: ["R1"] }],
-                limits: "",
+                summary,
+                points,
+                limits,
               },
               references: [
                 {
@@ -30,6 +46,7 @@ test("a reader can inspect a source and bring the synthesis into a private refle
                   title,
                   snippet,
                   page: "24",
+                  url,
                 },
               ],
             },
@@ -37,16 +54,25 @@ test("a reader can inspect a source and bring the synthesis into a private refle
   );
   await page.goto("/knowledge");
   await expect(page.getByText(title, { exact: true })).toBeVisible();
-  await page.getByRole("textbox").fill("How can I review a decision?");
+  await page.getByRole("textbox").fill(question);
   await page.getByRole("button", { name: "Ask the library" }).click();
   await expect(page.getByRole("blockquote")).toHaveText(snippet);
+  await page.getByRole("textbox").fill("A different question I have not submitted.");
   await page.getByRole("button", { name: "Take to Reflection" }).click();
-  await expect(
-    page.getByLabel("What do you want to record today?"),
-  ).toHaveValue(new RegExp(title));
+  const editor = page.getByLabel("What do you want to record today?");
+  await expect(editor).toHaveValue(draft);
   await expect(page.getByText("No entries yet.")).toBeVisible();
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 830 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`reflection-draft-${width}.png`) });
+  }
   await page.getByRole("button", { name: "Save entry" }).click();
-  await expect(page.getByRole("article")).toContainText("Compare the result");
+  await expect(page.getByRole("article")).toContainText(url);
+  await page.reload();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(editor).toHaveValue(draft);
+  await page.screenshot({ path: info.outputPath("reflection-reopened.png") });
 });
 
 test("save, reopen, rehearse and compare replies", async ({ page }, info) => {

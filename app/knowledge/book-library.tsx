@@ -29,6 +29,7 @@ export function BookLibrary() {
   const [query, setQuery] = useState("");
   const [includeExternal, setIncludeExternal] = useState(true);
   const [result, setResult] = useState<LibraryResponse | null>(null);
+  const [answeredQuery, setAnsweredQuery] = useState("");
   const externalSearch = result?.externalSearch;
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -41,6 +42,7 @@ export function BookLibrary() {
   }, []);
 
   async function ask() {
+    const submittedQuery = query.trim();
     setBusy(true);
     setFailed(false);
     setResult(null);
@@ -48,10 +50,11 @@ export function BookLibrary() {
       const response = await fetch("/api/library", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, locale, includeExternal }),
+        body: JSON.stringify({ query: submittedQuery, locale, includeExternal }),
       });
       if (!response.ok) throw new Error();
       setResult(await response.json());
+      setAnsweredQuery(submittedQuery);
     } catch {
       setFailed(true);
     } finally {
@@ -86,11 +89,23 @@ export function BookLibrary() {
           </article>)}
           {result.answer.limits && <p><strong>{say("Giới hạn của nguồn", "Limits of the evidence")}</strong> · {result.answer.limits}</p>}
           {result.model && <p><small>{say("Mô hình", "Model")} · {result.model}</small></p>}
-          {!!result.answer.points.length && <button type="button" onClick={() => {
-            sessionStorage.setItem("principles-reflection-draft", [query.trim(), result.answer?.summary,
-              result.references.map((source) => [source.title, source.page, source.url].filter(Boolean).join(" · ")).join("\n")].filter(Boolean).join("\n\n"));
+          <button type="button" onClick={() => {
+            const answer = result.answer;
+            if (!answer) return;
+            const points = answer.points.map(({ title, text, sources }) =>
+              [title, text, [...new Set(sources)].join(", ")].join("\n"));
+            const limits = answer.limits && `${say("Giới hạn của nguồn", "Limits of the evidence")}\n${answer.limits}`;
+            const sources = result.references.map((source) =>
+              [source.key, source.title, source.page, source.url].filter(Boolean).join(" · "));
+            sessionStorage.setItem("principles-reflection-draft", [
+              answeredQuery,
+              answer.summary,
+              ...points,
+              limits,
+              sources.length ? [say("Nguồn đã dùng", "Sources used"), ...sources].join("\n") : "",
+            ].filter(Boolean).join("\n\n"));
             router.push("/reflection");
-          }}>{say("Đưa vào Phản tư", "Take to Reflection")}</button>}
+          }}>{say("Đưa vào Phản tư", "Take to Reflection")}</button>
         </> : <p>{say("Chưa tìm thấy nguồn đủ phù hợp để trả lời.", "No relevant sources were found for this question.")}</p>}
         {externalSearch?.web === "skipped" && <p>{say(
           "Lần này hệ thống chưa tạo được từ khóa để tìm nguồn bên ngoài.", "No public search terms were available for this question.",

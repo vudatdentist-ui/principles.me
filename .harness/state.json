@@ -3,13 +3,36 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-S02",
-  "next_action": "Verify the restricted LiteLLM key, exact production release, and authenticated Library from the public entry URL.",
+  "selected_task": "PRI-W01",
+  "next_action": "Verify a long Library answer can be transferred, saved and reopened in Reflection on the released build.",
   "blockers": [
     "Cloudflare-to-origin negotiated TLS and the scheduled backup to Drive remain unverified.",
     "Main requires a PR and GitHub Actions checks. Agent autonomy still needs independent workflow ownership and separated credentials."
   ],
   "tasks": [
+    {
+      "id": "PRI-W01",
+      "goal": "Preserve the full Library answer when the reader takes it to Reflection.",
+      "status": "IMPLEMENTED",
+      "scope": [
+        "app/knowledge/book-library.tsx",
+        "app/api/workbench/route.ts",
+        "features/workbench/contracts.ts",
+        "features/workbench/reflection.tsx",
+        "db/migrations/0012_journal_body_limit.sql",
+        "tests/e2e/studio.spec.ts"
+      ],
+      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "build", "release"],
+      "acceptance": [
+        "Reflection receives the submitted question and the complete answer with its points, limitations and citations.",
+        "Content above the old 8,000-character limit survives saving and reopening.",
+        "Oversized drafts stay visible and report the limit without silently trimming the text."
+      ],
+      "depends_on": [],
+      "approval": "Owner reported incomplete Library answers when taking them to Reflection.",
+      "evidence": [],
+      "blockers": []
+    },
     {
       "id": "PRI-S02",
       "goal": "Use a scoped LiteLLM credential for the entire app and restore the authenticated Library entry URL.",
