@@ -2,8 +2,13 @@
 import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/features/i18n/locale";
-import { conversation, type PracticeCase, type PracticeFeedback, type Turn } from "./model";
+import { conversation, PRACTICE_SITUATION_LIMIT, type PracticeCase, type PracticeFeedback, type Turn } from "./model";
 import styles from "./studio.module.css";
+
+function situationPreview(situation: string): string {
+  const line = situation.replace(/\s+/g, " ");
+  return line.length <= 160 ? line : `${line.slice(0, 160).trimEnd()}…`;
+}
 
 async function request<T>(url: string, body?: object): Promise<T> {
   const response = await fetch(
@@ -38,9 +43,9 @@ export default function PracticeStudio() {
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     let active = true;
-    const excerpt = sessionStorage.getItem("practice-book-draft");
-    if (excerpt) {
-      edit(excerpt);
+    const situation = sessionStorage.getItem("practice-book-draft");
+    if (situation) {
+      edit(situation);
       sessionStorage.removeItem("practice-book-draft");
     }
     const goalDraft = sessionStorage.getItem("practice-goal-draft");
@@ -128,6 +133,7 @@ export default function PracticeStudio() {
     respond("");
   }
   const path = conversation(turns, end);
+  const currentPreview = current && situationPreview(current.situation);
   const attempt = path.at(-1);
   const coaching = attempt && feedback[attempt.id];
   const replyId = "reply";
@@ -173,7 +179,7 @@ export default function PracticeStudio() {
             </label>
             <textarea
               id="scenario"
-              maxLength={2000}
+              maxLength={PRACTICE_SITUATION_LIMIT}
               rows={4}
               value={draft}
               onChange={(e) => edit(e.target.value)}
@@ -218,7 +224,7 @@ export default function PracticeStudio() {
                   className={styles.row}
                   onClick={() => run(() => open(note))}
                 >
-                  {note.situation}
+                  {situationPreview(note.situation)}
                 </button>
               ))
             ) : (
@@ -241,7 +247,13 @@ export default function PracticeStudio() {
             >
               {say("Về danh sách", "Back to scenarios")}
             </button>
-            <h2>{current.situation}</h2>
+            <h2>{currentPreview}</h2>
+            {currentPreview !== current.situation && (
+              <details>
+                <summary>{say("Xem toàn bộ tình huống", "Show full scenario")}</summary>
+                <p className={styles.preserve}>{current.situation}</p>
+              </details>
+            )}
             {current.goal && <p className={styles.preserve}><b>{say("Mục tiêu", "Goal")}</b> · {current.goal}</p>}
             {path.map((turn) => (
               <article key={turn.id}>

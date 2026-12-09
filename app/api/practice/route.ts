@@ -17,7 +17,7 @@ import {
   saveNote,
   appendTurn,
 } from "@/features/practice/repository";
-import { conversation } from "@/features/practice/model";
+import { conversation, PRACTICE_SITUATION_LIMIT } from "@/features/practice/model";
 import {
   respondInCharacter,
   roleplayMessages,
@@ -25,16 +25,20 @@ import {
 } from "@/features/practice/roleplay";
 
 const uuid = z.uuid();
-const text = z.string().trim().min(1).max(2000);
 const action = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("note"), id: uuid, situation: text, goal: z.string().trim().max(500).optional() }),
+  z.strictObject({
+    kind: z.literal("note"),
+    id: uuid,
+    situation: z.string().trim().min(1).max(PRACTICE_SITUATION_LIMIT),
+    goal: z.string().trim().max(500).optional(),
+  }),
   z.strictObject({ kind: z.literal("feedback"), caseId: uuid, turnId: uuid, locale: z.enum(["vi", "en"]) }),
   z.strictObject({
     kind: z.literal("turn"),
     id: uuid,
     caseId: uuid,
     parentId: uuid.nullable(),
-    reply: text.nullable(),
+    reply: z.string().trim().min(1).max(2000).nullable(),
     locale: z.enum(["vi", "en"]),
   }),
 ]);

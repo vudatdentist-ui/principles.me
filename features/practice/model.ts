@@ -1,3 +1,5 @@
+export const PRACTICE_SITUATION_LIMIT = 32_000;
+
 export interface PracticeCase {
   id: string;
   situation: string;
