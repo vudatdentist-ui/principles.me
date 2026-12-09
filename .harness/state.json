@@ -3,13 +3,35 @@
   "repository": "vudatdentist-ui/principles.me",
   "baseline_sha": "68d734f973a4cbf12f82d70beea52556b55c98b4",
   "reviewed_at": "2026-12-07",
-  "selected_task": "PRI-W01",
-  "next_action": "Verify a long Library answer can be transferred, saved and reopened in Reflection on the released build.",
+  "selected_task": "PRI-W02",
+  "next_action": "Verify a full-length Reflection entry can be transferred, saved and reopened in Practice on the released build.",
   "blockers": [
     "Cloudflare-to-origin negotiated TLS and the scheduled backup to Drive remain unverified.",
     "Main requires a PR and GitHub Actions checks. Agent autonomy still needs independent workflow ownership and separated credentials."
   ],
   "tasks": [
+    {
+      "id": "PRI-W02",
+      "goal": "Preserve Reflection text when it becomes a Practice scenario.",
+      "status": "IMPLEMENTED",
+      "scope": [
+        "app/api/practice/route.ts",
+        "features/practice/model.ts",
+        "features/practice/practice-studio.tsx",
+        "features/workbench/reflection.tsx",
+        "db/migrations/0013_practice_situation_limit.sql",
+        "tests/e2e/studio.spec.ts"
+      ],
+      "checks": ["quality", "secrets", "typecheck", "unit", "integration", "build", "release"],
+      "acceptance": [
+        "A 32,000-character Reflection is transferred and saved intact as a private Practice scenario.",
+        "The reopened scenario can show the entire original text while the list remains compact."
+      ],
+      "depends_on": [],
+      "approval": "Owner asked to check and fix truncated Reflection-to-Practice transfers and verify them on the web.",
+      "evidence": [],
+      "blockers": []
+    },
     {
       "id": "PRI-W01",
       "goal": "Preserve the full Library answer when the reader takes it to Reflection.",

@@ -90,7 +90,7 @@ export function Reflection({ entries }: { entries: Entry[] }) {
       <div className={styles.actions}>
         <Link href={`/principles?from=${entry.id}`}>{say("Tạo nguyên tắc", "Create principle")}</Link>
         <button type="button" disabled={busy} onClick={() => {
-          sessionStorage.setItem("practice-book-draft", entry.body.slice(0, 2000));
+          sessionStorage.setItem("practice-book-draft", entry.body);
           router.push("/practice");
         }}>{say("Đưa vào Luyện tập", "Take to Practice")}</button>
         <button type="button" disabled={busy} onClick={() => edit(entry)}>{say("Sửa", "Edit")}</button>

@@ -1,4 +1,44 @@
 import { expect, test } from "@playwright/test";
+import { JOURNAL_BODY_LIMIT } from "../../features/workbench/contracts";
+
+test("a full-length Reflection entry survives transfer and reopening in Practice", async ({ page }, info) => {
+  const signup = await page.request.post("/api/auth/signup", {
+    headers: { origin: "http://127.0.0.1:3000" },
+    data: {
+      email: `long-practice-${Date.now()}@example.test`,
+      password: "a private long practice fixture password",
+    },
+  });
+  expect(signup.status()).toBe(201);
+  const start = "A long rehearsal scenario\n\n";
+  const end = "\n\nThis line is at the end of the original entry.";
+  const phrase = "Record how the disagreement started and what each person wanted. ";
+  const middle = phrase.repeat(Math.ceil(JOURNAL_BODY_LIMIT / phrase.length));
+  const body = start + middle.slice(0, JOURNAL_BODY_LIMIT - start.length - end.length) + end;
+
+  await page.goto("/reflection");
+  await page.getByRole("textbox", { name: "What do you want to record today?" }).fill(body);
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await page.getByRole("button", { name: "Take to Practice" }).click();
+  await expect(page.getByRole("textbox", { name: "What would you like to practise saying?" })).toHaveValue(body);
+  await page.setViewportSize({ width: 390, height: 830 });
+  await page.screenshot({ path: info.outputPath("long-practice-draft-390.png") });
+  await page.getByRole("button", { name: "Save for later" }).click();
+  await expect(page.getByText("Private scenario saved.")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: /^A long rehearsal scenario/ }).click();
+  await expect(page.getByRole("button", { name: "Begin rehearsal" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("long-practice-reopened-390.png") });
+  await page.getByText("Show full scenario", { exact: true }).click();
+  const fullScenario = page.locator("details p");
+  await expect(fullScenario).toBeVisible();
+  expect(await fullScenario.textContent()).toBe(body);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await fullScenario.evaluate(element => {
+    element.ownerDocument.defaultView?.scrollTo(0, element.getBoundingClientRect().bottom + scrollY - 560);
+  });
+  await page.screenshot({ path: info.outputPath("long-practice-end-390.png") });
+});
 
 test("a reader can inspect a source and bring the synthesis into a private reflection", async ({
   page,
