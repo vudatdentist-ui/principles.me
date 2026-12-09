@@ -4,9 +4,10 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const optionalText = (max: number) => z.string().trim().max(max);
 const id = z.uuid();
 const version = z.string().regex(/^\d{1,10}$/);
+export const JOURNAL_BODY_LIMIT = 32_000;
 const journal = {
   kind: z.enum(["note", "error"]),
-  body: text(8000),
+  body: text(JOURNAL_BODY_LIMIT),
   lesson: optionalText(3000),
 };
 const principle = { trigger: text(500), rule: text(1500), rationale: optionalText(3000) };
