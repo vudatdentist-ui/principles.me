@@ -33,6 +33,7 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
           rustup override set 1.100.1
           cargo fmt --check
+          node --check src/app.js
       - name: Audit dependencies and scan secrets
         run: |
           curl -fsSL https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz -o /tmp/audit.tgz
@@ -50,7 +51,8 @@ jobs:
           cargo build --locked
       - name: Browser and real PostgreSQL
         run: |
-          for file in db/migrations/*.sql; do psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$file"; done
+          target/debug/principles migrate
+          target/debug/principles schema-check
           npm install --prefix /tmp/browser --no-audit --no-fund --ignore-scripts @playwright/test@1.61.1
           /tmp/browser/node_modules/.bin/playwright install --with-deps chromium
           NODE_PATH=/tmp/browser/node_modules node tests/browser.cjs
@@ -62,6 +64,7 @@ jobs:
           export DATABASE_URL=postgres://postgres@127.0.0.1:5432/recovery
           test "$(psql "$DATABASE_URL" -Atc 'select max(length(situation)) from practice_cases')" = 32000
           cargo build --locked --release
+          target/release/principles schema-check
           target/release/principles &
           pid=$!
           trap 'kill "$pid"' EXIT

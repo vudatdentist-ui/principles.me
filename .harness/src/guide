@@ -12,7 +12,7 @@ Rust candidate. Production remains on the existing service. Never merge, replace
 
 ## Verify
 
-Rust 1.100.1, PostgreSQL 17, Python 3, Node with Playwright for browser tests. Follow .harness/src/ci for the exact commands. Use a fresh loopback database named rebuild. Apply each SQL file once in lexical order to that empty database. Set DATABASE_URL and APP_ORIGIN=http://127.0.0.1:3848, then cargo run --locked. Tests own port 3848 and insert synthetic accounts. Never point them at production. Set SCREEN_DIR outside the repo to review browser screenshots.
+Rust 1.100.1, PostgreSQL 17, Python 3, Node with Playwright for browser tests. Follow .harness/src/ci for the exact commands. Use a fresh loopback database named rebuild. Set DATABASE_URL and APP_ORIGIN=http://127.0.0.1:3848. Use cargo run --locked -- migrate with the isolated schema owner, then cargo run --locked -- schema-check. Start the server with cargo run --locked using the web role. Tests own port 3848 and insert synthetic accounts. Never point them at production. Set SCREEN_DIR outside the repo to review browser screenshots.
 
 CI builds a Linux candidate and checks a restored test database. Production cutover is disabled. Verify every external client, account mail, Pmail, language, AI, backup recovery, permitted data flows and current performance against the running service before release. A provider fixture only proves the wire contract. No production parity claim.
 

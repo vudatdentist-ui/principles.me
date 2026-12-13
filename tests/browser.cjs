@@ -25,6 +25,9 @@ const stub=http.createServer(async(req,res)=>{
  if(req.url==='/v1/responses'){
  const request=JSON.parse(body);
  assert.equal(request.store,false);
+ assert(Array.isArray(request.input));
+ assert.equal(request.input[0].role,'user');
+ assert.equal(typeof request.input[0].content,'string');
  assert(!body.includes('riêng tư A'));
  const text=request.instructions.startsWith('Trả lời')?longAnswer:'Bạn có thể nói rõ hơn không?';
  res.end(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]}));
@@ -50,7 +53,7 @@ async function main(){
  const page=await browser.newPage({viewport:{width:1360,height:850}});
  page.setDefaultTimeout(4500);page.on('response',r=>{if(r.status()>=400)console.log(new URL(r.url()).pathname,r.status())});
  const errors=[];
- page.on('pageerror',e=>errors.push(e.message));
+ page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)});
  const go=async route=>{const resp=await page.goto(base+route);assert.equal(resp.status(),200,route)};
  const shot=async name=>{assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name);if(process.env.SCREEN_DIR)await page.screenshot({path:path.join(process.env.SCREEN_DIR,name+'.png')})};
  const click=async name=>page.getByRole('button',{name,exact:true}).first().click();
@@ -59,6 +62,11 @@ async function main(){
  assert.equal(res.status(),expected,route+' '+(form.op||form.action||'')+' HTTP '+res.status());return res};
  const login=async who=>{const p=await browser.newPage();await post(p,'/api/auth/signin',{email:who.email,password});return p};
  await go('/');await shot('login');
+ await click('English');
+ await page.getByRole('heading',{name:'Sign in'}).waitFor();
+ await go('/');assert.equal(await page.locator('html').getAttribute('lang'),'en');
+ await click('Tiếng Việt');
+ await page.getByRole('heading',{name:'Đăng nhập'}).waitFor();
  await page.fill('[name=email]',a.email);await page.fill('[name=password]',password);await click('Đăng nhập');await page.waitForURL(base+'/knowledge');await shot('library');
  const other=await login(b),outsider=await login(c);
  console.log('PASS Node scrypt, browser sign-in, Rust session');
@@ -114,7 +122,19 @@ async function main(){
  cases.push(last('reflections'));
  }
  await change('pattern',cases[0],'Đọc sâu','Thử lại',{second:cases[1]});
- await go('/me');await shot('goals');await go('/learning');await shot('learning');
+ await go('/me');await shot('goals');
+ const before=sql("select count(*) from goals");
+ await page.locator('input[name=body]').first().fill('Tập luyện');
+ await click('Nhờ AI góp ý bản nháp');
+ await click('Dùng gợi ý');
+ assert.equal(await page.locator('input[name=body]').first().inputValue(),'Bạn có thể nói rõ hơn không?');
+ const suggest=await post(page,'/api/assist',{intent:'goal',context:'Muốn học tốt hơn.'},200);
+ assert((await suggest.json()).proposal);
+ assert.equal(sql("select count(*) from goals"),before);await go('/learning');await shot('learning');
+ const apply={op:'apply',id:last('learning_patterns'),second:rule,signal:sql("select xmin::text from principles where id='"+rule+"'"),body:'Quan sát bằng chứng',extra:'Học hỏi'};
+ await post(page,'/learning',apply);
+ await post(page,'/learning',apply,409);
+ assert.equal(sql("select count(*) from principle_versions where principle_id='"+rule+"'"),'2');
  console.log('PASS decision snapshot, outcomes, pattern');
  const orgPath='/organization',play='/api/team-practice';
  await post(page,orgPath,{op:'create',body:'Học nhóm',extra:'Đọc sách'});

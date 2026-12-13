@@ -6,22 +6,25 @@ use subtle::ConstantTimeEq;
 use tokio_postgres::Transaction;
 const LOGIN: &str = "principles_session";
 const FLOW: &str = "__Host-principles-pmail";
-const INVALID: Failure = Failure(
+pub const INVALID: Failure = Failure(
     StatusCode::BAD_REQUEST,
     "Email, mật khẩu hoặc mã xác nhận không hợp lệ.",
 );
 fn digest(s: &str) -> String {
     format!("{:x}", Sha256::digest(s.as_bytes()))
 }
+
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut b = [0; N];
     getrandom::fill(&mut b).map_err(|_| OFFLINE)?;
     Ok(b)
 }
+
 fn token() -> Result<String> {
     Ok(B64.encode(random::<32>()?))
 }
-fn cookie<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
+
+pub fn cookie<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let mut parts = h
         .get_all("cookie")
         .iter()
@@ -32,6 +35,7 @@ fn cookie<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let value = parts.next()?.1;
     (parts.next().is_none() && !value.is_empty()).then_some(value)
 }
+
 fn set(r: &mut Response, a: &App, k: &str, v: &str, age: u32) -> Result<()> {
     let secure = if a.origin.starts_with("https:") {
         "; Secure"
@@ -46,6 +50,7 @@ fn set(r: &mut Response, a: &App, k: &str, v: &str, age: u32) -> Result<()> {
     );
     Ok(())
 }
+
 fn encode(raw: &str, salt: &[u8]) -> Result<String> {
     let mut key = [0; 64];
     scrypt::scrypt(
@@ -65,6 +70,7 @@ fn encode(raw: &str, salt: &[u8]) -> Result<String> {
     ]
     .join("$"))
 }
+
 async fn password(raw: String, previous: Option<String>) -> Result<String> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
     if raw.is_empty() || raw.len() > 1024 {
@@ -92,43 +98,92 @@ async fn password(raw: String, previous: Option<String>) -> Result<String> {
     .await
     .map_err(|_| OFFLINE)?
 }
+
 async fn current(a: &App, h: &HeaderMap) -> Result<Option<Member>> {
     let Some(raw) = cookie(h, LOGIN) else {
         return Ok(None);
     };
-    Ok(a.db().await?.query_opt("select u.id,w.id from sessions s join users u on u.id=s.user_id join workspaces w on w.created_by_user_id=u.id and w.kind='personal' join workspace_memberships m on m.workspace_id=w.id and m.user_id=u.id and m.role='owner' where s.token_hash=$1 and u.status='active' and s.revoked_at is null and s.expires_at>now()",&[&digest(raw)]).await?.map(|r|Member{user:r.get(0),space:r.get(1)}))
-}
-pub async fn require(a: &App, h: &HeaderMap) -> Result<Member> {
-    current(a, h)
+    Ok(a.db()
         .await?
-        .ok_or(Failure(StatusCode::UNAUTHORIZED, "Đăng nhập"))
+        .query_opt(
+            "select u.id,w.id
+        from sessions s
+        join users u on u.id=s.user_id
+        join workspaces w on w.created_by_user_id=u.id
+        and w.kind='personal'
+        join workspace_memberships m on m.workspace_id=w.id
+        and m.user_id=u.id
+        and m.role='owner'
+        where s.token_hash=$1
+        and u.status='active'
+        and s.revoked_at is null
+        and s.expires_at>now()",
+            &[&digest(raw)],
+        )
+        .await?
+        .map(|r| Member {
+            user: r.get(0),
+            space: r.get(1),
+        }))
 }
+
+pub async fn require(a: &App, h: &HeaderMap) -> Result<Member> {
+    current(a, h).await?.ok_or(Failure(
+        StatusCode::UNAUTHORIZED,
+        say("Đăng nhập", "Sign in"),
+    ))
+}
+
 async fn session(tx: &Transaction<'_>, a: &App, user: Uuid, age: u32) -> Result<Response> {
     let raw = token()?;
-    one(tx.execute("insert into sessions(user_id,token_hash,expires_at) select id,$2,now()+make_interval(secs=>$3::int) from users where id=$1 and status='active'",&[&user,&digest(&raw),&(age as i32)]).await?)?;
+    one(tx
+        .execute(
+            "insert into sessions(user_id,token_hash,expires_at)
+        select id,$2,now()+make_interval(secs=>$3::int)
+        from users
+        where id=$1
+        and status='active'",
+            &[&user, &digest(&raw), &(age as i32)],
+        )
+        .await?)?;
     let mut r = Redirect::to("/knowledge").into_response();
     set(&mut r, a, LOGIN, &raw, age)?;
     Ok(r)
 }
+
 async fn create(
     tx: &Transaction<'_>,
     email: &str,
     hash: &str,
     subject: Option<&str>,
 ) -> Result<Uuid> {
-    let id:Uuid=tx.query_one("insert into users(email,email_normalized,password_hash,pmail_subject,email_verified_at) values($1,$1,$2,$3,case when $3::text is not null then now() end) returning id",&[&email,&hash,&subject]).await?.get(0);
-    tx.execute("with w as (insert into workspaces(kind,name,created_by_user_id) values('personal','Personal',$1) returning id) insert into workspace_memberships(workspace_id,user_id,role) select id,$1,'owner' from w",&[&id]).await?;
+    let id:Uuid=tx.query_one("insert into users(email,email_normalized,password_hash,pmail_subject,email_verified_at)
+        values($1,$1,$2,$3,case when $3::text is not null then now() end)
+        returning id",&[&email,&hash,&subject]).await?.get(0);
+    tx.execute(
+        "with w as (insert into workspaces(kind,name,created_by_user_id)
+        values('personal','Personal',$1)
+        returning id)
+        insert into workspace_memberships(workspace_id,user_id,role)
+        select id,$1,'owner'
+        from w",
+        &[&id],
+    )
+    .await?;
     Ok(id)
 }
+
 fn open() -> bool {
     matches!(
         env::var("AUTH_SIGNUP_MODE").as_deref(),
         Ok("open" | "bootstrap")
     )
 }
+
 fn sso() -> bool {
     setting("PMAIL_SSO_SECRET").is_ok_and(|k| k.len() >= 32)
 }
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct Login {
@@ -137,6 +192,7 @@ pub struct Login {
     email: String,
     password: String,
 }
+
 pub async fn home(
     State(a): State<App>,
     h: HeaderMap,
@@ -152,36 +208,54 @@ pub async fn home(
         return Ok(Redirect::to("/knowledge").into_response());
     }
     let (action, title) = match q.mode.as_str() {
-        "signup" if open() => ("signup", "Tạo tài khoản"),
-        "forgot" => ("forgot", "Lấy lại mật khẩu"),
-        "resend" => ("resend", "Gửi lại email xác nhận"),
-        "verify" => ("verify", "Xác nhận email"),
-        "reset" => ("reset", "Đặt lại mật khẩu"),
-        _ => ("signin", "Đăng nhập"),
+        "signup" if open() => ("signup", say("Tạo tài khoản", "Create account")),
+        "forgot" => ("forgot", say("Lấy lại mật khẩu", "Recover password")),
+        "resend" => (
+            "resend",
+            say("Gửi lại email xác nhận", "Resend verification email"),
+        ),
+        "verify" => ("verify", say("Xác nhận email", "Verify email")),
+        "reset" => ("reset", say("Đặt lại mật khẩu", "Reset password")),
+        _ => ("signin", say("Đăng nhập", "Sign in")),
     };
     Ok(views::shell("",html!{
  main.login { a.logo href="/" {"Principles"} h1{(title)}
  form method="post" action=(format!("/api/auth/{action}")){
  @if action=="verify"||action=="reset"{(hidden("token",&q.token))} @else{label{"Email" input type="email" autocomplete="email" name="email" required;}}
- @if matches!(action,"signin"|"signup"|"reset"){label{"Mật khẩu" input type="password" name="password" required autocomplete=(if action=="signin"{"current-password"}else{"new-password"}) minlength=(if action=="signin"{1}else{12});}}
+ @if matches!(action,"signin"|"signup"|"reset"){label{(say("Mật khẩu","Password")) input type="password" name="password" required autocomplete=(if action=="signin"{"current-password"}else{"new-password"}) minlength=(if action=="signin"{1}else{12});}}
  (button(title))}
  @if action=="signin"{
- @if sso(){a.secondary href="/api/auth/pmail/start"{"Đăng nhập với Pmail"}}
- div.links{a href="/?mode=forgot"{"Quên mật khẩu?"} @if open(){a href="/?mode=signup"{"Tạo tài khoản"}}}
- a href="/?mode=resend"{"Gửi lại email xác nhận"}
- } @else{a href="/"{"Trở lại đăng nhập"}}
+ @if sso(){a.secondary href="/api/auth/pmail/start"{(say("Đăng nhập với Pmail","Sign in with Pmail"))}}
+ div.links{a href="/?mode=forgot"{(say("Quên mật khẩu?","Forgot password?"))} @if open(){a href="/?mode=signup"{(say("Tạo tài khoản","Create account"))}}}
+ a href="/?mode=resend"{(say("Gửi lại email xác nhận","Resend verification email"))}
+ } @else{a href="/"{(say("Trở lại đăng nhập","Back to sign in"))}}
  }
  }).into_response())
 }
+
 async fn send(a: &App, email: &str, reset: bool) -> Result<Response> {
     let raw = token()?;
     let (table, mode, title) = if reset {
-        ("password_reset_tokens", "reset", "Đặt lại mật khẩu")
+        (
+            "password_reset_tokens",
+            "reset",
+            say("Đặt lại mật khẩu", "Reset password"),
+        )
     } else {
-        ("email_verification_tokens", "verify", "Xác nhận email")
+        (
+            "email_verification_tokens",
+            "verify",
+            say("Xác nhận email", "Verify email"),
+        )
     };
     let sql = format!(
-        "insert into {table}(user_id,token_hash,expires_at) select id,$2,now()+interval '30 minutes' from users where email_normalized=$1 and status='active' and ($3 or email_verified_at is null) returning user_id"
+        "insert into {table}(user_id,token_hash,expires_at)
+        select id,$2,now()+interval '30 minutes'
+        from users
+        where email_normalized=$1
+        and status='active'
+        and ($3 or email_verified_at is null)
+        returning user_id"
     );
     if a.db()
         .await?
@@ -192,8 +266,13 @@ async fn send(a: &App, email: &str, reset: bool) -> Result<Response> {
         let link = format!("{}/?mode={mode}&token={raw}", a.origin);
         a.http.post("https://api.brevo.com/v3/smtp/email").header("api-key",setting("BREVO_API_KEY")?).json(&json!({"sender":{"email":setting("BREVO_SENDER_EMAIL")?,"name":"Principles"},"to":[{"email":email}],"subject":title,"textContent":format!("{title}\n{link}\nLiên kết có hiệu lực 30 phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này.")})).send().await?.error_for_status()?;
     }
-    Ok(views::notice("Nếu tài khoản phù hợp, bạn sẽ nhận được email hướng dẫn.").into_response())
+    Ok(views::notice(say(
+        "Nếu tài khoản phù hợp, bạn sẽ nhận được email hướng dẫn.",
+        "If the account is eligible, you will receive an email.",
+    ))
+    .into_response())
 }
+
 pub async fn submit(
     State(a): State<App>,
     h: HeaderMap,
@@ -237,7 +316,22 @@ pub async fn submit(
         let key = digest(check(&q.token, 128)?);
         let mut c = a.db().await?;
         let tx = c.transaction().await?;
-        let id:Uuid=tx.query_opt(&format!("select u.id from users u join {table} t on t.user_id=u.id where t.token_hash=$1 and u.status='active' for update of u"),&[&key]).await?.ok_or(INVALID)?.get(0);
+        let id: Uuid = tx
+            .query_opt(
+                &format!(
+                    "select u.id
+        from users u
+        join {table} t on t.user_id=u.id
+        where t.token_hash=$1
+        and u.status='active'
+        for
+        update of u"
+                ),
+                &[&key],
+            )
+            .await?
+            .ok_or(INVALID)?
+            .get(0);
         if tx.query_opt(&format!("select 1 from {table} where token_hash=$1 and expires_at>now() and used_at is null"),&[&key]).await?.is_none(){return Err(INVALID)}
         tx.execute(
             &format!("update {table} set used_at=now() where user_id=$1 and used_at is null"),
@@ -264,7 +358,11 @@ pub async fn submit(
             .await?;
         }
         tx.commit().await?;
-        return Ok(views::notice("Đã cập nhật. Bạn có thể đăng nhập.").into_response());
+        return Ok(views::notice(say(
+            "Đã cập nhật. Bạn có thể đăng nhập.",
+            "Updated. You can sign in now.",
+        ))
+        .into_response());
     }
     if email.len() > 254
         || email.split('@').count() != 2
@@ -292,7 +390,15 @@ pub async fn submit(
         }
         "signin" => {
             let mut c = a.db().await?;
-            let row=c.query_opt("select id,password_hash,email_verified_at is not null from users where email_normalized=$1 and status='active'",&[&email]).await?;
+            let row = c
+                .query_opt(
+                    "select id,password_hash,email_verified_at is not null
+        from users
+        where email_normalized=$1
+        and status='active'",
+                    &[&email],
+                )
+                .await?;
             let hash = row.as_ref().map(|r| r.get(1)).unwrap_or_else(|| {
                 [
                     "scrypt",
@@ -312,7 +418,10 @@ pub async fn submit(
             {
                 return Err(Failure(
                     StatusCode::FORBIDDEN,
-                    "Hãy xác nhận email trước khi đăng nhập.",
+                    say(
+                        "Hãy xác nhận email trước khi đăng nhập.",
+                        "Verify your email before signing in.",
+                    ),
                 ));
             }
             let tx = c.transaction().await?;
@@ -344,16 +453,19 @@ pub async fn start(State(a): State<App>) -> Result<Response> {
     set(&mut r, &a, FLOW, &format!("{state}.{verifier}"), 600)?;
     Ok(r)
 }
+
 #[derive(Deserialize)]
 pub struct Callback {
     state: String,
     code: String,
 }
+
 #[derive(Deserialize)]
 struct Identity {
     subject: String,
     email: String,
 }
+
 pub async fn callback(
     State(a): State<App>,
     h: HeaderMap,
@@ -391,7 +503,15 @@ pub async fn callback(
     let me = current(&a, &h).await?;
     let mut c = a.db().await?;
     let tx = c.transaction().await?;
-    let rows=tx.query("select id,pmail_subject,email_normalized,status from users where pmail_subject=$1 or email_normalized=$2 for update",&[&subject,&email]).await?;
+    let rows = tx
+        .query(
+            "select id,pmail_subject,email_normalized,status
+        from users
+        where pmail_subject=$1 or email_normalized=$2
+        for update",
+            &[&subject, &email],
+        )
+        .await?;
     let id = match rows.as_slice() {
         [r] if r.get::<_, &str>(2) == email && r.get::<_, &str>(3) == "active" => {
             let id: Uuid = r.get(0);
@@ -425,6 +545,7 @@ pub async fn callback(
     set(&mut res, &a, FLOW, "", 0)?;
     Ok(res)
 }
+
 pub async fn account(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
     let m = require(&a, &h).await?;
     let email: String = a
@@ -435,23 +556,25 @@ pub async fn account(State(a): State<App>, h: HeaderMap) -> Result<Html<String>>
         .get(0);
     Ok(page(
         "/account",
-        "Tài khoản",
+        say("Tài khoản", "Account"),
         html! {
-        p{(email)} @if sso(){a href="/api/auth/pmail/start"{"Liên kết Pmail"}}
-        form method="post"{label{"Xác thực lại bằng mật khẩu" input type="password" autocomplete="current-password" name="password" required;}
-        button name="action" value="export"{"Tải dữ liệu cá nhân"}
-        details {summary{"Xóa tài khoản"} p{"Dữ liệu cá nhân sẽ mất vĩnh viễn. Các bản ghi chung sẽ được giữ lại dưới danh tính ẩn."}
-        label{"Nhập DELETE để xác nhận" input name="confirm";} button.danger name="action" value="delete"{"Xóa vĩnh viễn"}}}
-        form method="post" action="/api/auth/signout"{(button("Đăng xuất"))}
+        p{(email)} @if sso(){a href="/api/auth/pmail/start"{(say("Liên kết Pmail","Link Pmail"))}}
+        form method="post"{label{(say("Xác thực lại bằng mật khẩu","Confirm your password")) input type="password" autocomplete="current-password" name="password" required;}
+        button name="action" value="export"{(say("Tải dữ liệu cá nhân","Download personal data"))}
+        details {summary{(say("Xóa tài khoản","Delete account"))} p{(say("Dữ liệu cá nhân sẽ mất vĩnh viễn. Các bản ghi chung sẽ được giữ lại dưới danh tính ẩn.","Your private data will be erased. Shared records retain an anonymous identity."))}
+        label{(say("Nhập DELETE để xác nhận","Type DELETE to confirm")) input name="confirm";} button.danger name="action" value="delete"{(say("Xóa vĩnh viễn","Delete permanently"))}}}
+        form method="post" action="/api/auth/signout"{(button(say("Đăng xuất","Sign out")))}
         },
     ))
 }
+
 #[derive(Deserialize)]
 pub struct Manage {
     action: String,
     password: String,
     confirm: Option<String>,
 }
+
 pub async fn manage(State(a): State<App>, h: HeaderMap, Form(q): Form<Manage>) -> Result<Response> {
     let m = require(&a, &h).await?;
     quota(&a, &m.user.to_string(), "account", 900, 5).await?;
@@ -516,7 +639,28 @@ pub async fn manage(State(a): State<App>, h: HeaderMap, Form(q): Form<Manage>) -
     if q.action != "delete" || q.confirm.as_deref() != Some("DELETE") {
         return Err(DENIED);
     }
-    if tx.query_opt("select 1 from workspace_memberships m join workspaces w on w.id=m.workspace_id where m.user_id=$1 and m.role='owner' and w.kind='organization' limit 1",&[&m.user]).await?.is_some(){return Err(Failure(StatusCode::CONFLICT,"Hãy chuyển quyền sở hữu tổ chức trước."))}
+    if tx
+        .query_opt(
+            "select 1
+        from workspace_memberships m
+        join workspaces w on w.id=m.workspace_id
+        where m.user_id=$1
+        and m.role='owner'
+        and w.kind='organization'
+        limit 1",
+            &[&m.user],
+        )
+        .await?
+        .is_some()
+    {
+        return Err(Failure(
+            StatusCode::CONFLICT,
+            say(
+                "Hãy chuyển quyền sở hữu tổ chức trước.",
+                "Transfer organization ownership first.",
+            ),
+        ));
+    }
     one(tx
         .execute(
             "delete from workspaces where id=$1 and created_by_user_id=$2 and kind='personal'",
@@ -531,7 +675,9 @@ pub async fn manage(State(a): State<App>, h: HeaderMap, Form(q): Form<Manage>) -
         tx.execute(&format!("delete from {table} where user_id=$1"), &[&m.user])
             .await?;
     }
-    tx.execute("update users set email=$2,email_normalized=$2,password_hash='disabled',status='disabled',pmail_subject=null,email_verified_at=null where id=$1",&[&m.user,&format!("{}@deleted.invalid",Uuid::new_v4())]).await?;
+    tx.execute("update users
+        set email=$2,email_normalized=$2,password_hash='disabled',status='disabled',pmail_subject=null,email_verified_at=null
+        where id=$1",&[&m.user,&format!("{}@deleted.invalid",Uuid::new_v4())]).await?;
     tx.commit().await?;
     let mut res = Redirect::to("/").into_response();
     set(&mut res, &a, LOGIN, "", 0)?;

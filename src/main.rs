@@ -4,6 +4,7 @@ mod auth;
 mod evolution;
 mod library;
 mod organization;
+mod schema;
 mod views;
 mod workspace;
 
@@ -22,7 +23,7 @@ use serde_json::{Value, json};
 use std::{env, time::Duration};
 use tokio_postgres::{NoTls, Row};
 use uuid::Uuid;
-use views::{area, button, field, hidden, page, record};
+use views::{area, button, field, hidden, page, record, say};
 
 #[derive(Clone)]
 struct App {
@@ -30,6 +31,7 @@ struct App {
     http: reqwest::Client,
     origin: String,
 }
+
 #[derive(Clone, Copy)]
 struct Member {
     user: Uuid,
@@ -54,9 +56,24 @@ impl IntoResponse for Failure {
         if self.0 == StatusCode::UNAUTHORIZED {
             return Redirect::to("/").into_response();
         }
-        (self.0, views::notice(self.1)).into_response()
+        let message = match self.1 {
+            msg if msg == auth::INVALID.1 => say(
+                auth::INVALID.1,
+                "Invalid email, password or confirmation code.",
+            ),
+            msg if msg == BAD.1 => say(BAD.1, "Check your input."),
+            msg if msg == DENIED.1 => say(DENIED.1, "This action is not allowed."),
+            msg if msg == STALE.1 => say(
+                STALE.1,
+                "The record has changed. Reload before trying again.",
+            ),
+            msg if msg == OFFLINE.1 => say(OFFLINE.1, "Service unavailable. Try again later."),
+            msg => msg,
+        };
+        (self.0, views::notice(message)).into_response()
     }
 }
+
 impl From<tokio_postgres::Error> for Failure {
     fn from(err: tokio_postgres::Error) -> Self {
         let Some(code) = err.code() else {
@@ -69,56 +86,81 @@ impl From<tokio_postgres::Error> for Failure {
         OFFLINE
     }
 }
+
 impl From<reqwest::Error> for Failure {
     fn from(_: reqwest::Error) -> Self {
         OFFLINE
     }
 }
+
 impl App {
     async fn db(&self) -> Result<Client> {
         self.pool.get().await.map_err(|_| OFFLINE)
     }
 }
+
 fn setting(key: &str) -> Result<String> {
     env::var(key)
         .ok()
         .filter(|s| !s.trim().is_empty())
         .ok_or(OFFLINE)
 }
+
 fn limit(name: &str, default: i32) -> Result<i32> {
     match env::var(name) {
         Ok(s) => s.parse::<i32>().ok().filter(|n| *n >= 0).ok_or(OFFLINE),
         Err(_) => Ok(default),
     }
 }
+
 async fn quota(app: &App, scope: &str, action: &str, seconds: i32, max: i32) -> Result<()> {
-    let count:i32=app.db().await?.query_one("insert into rate_limit_buckets(scope_key,action,window_start,count) values($1,$2,to_timestamp(floor(extract(epoch from now())/$3::int)*$3),1)
- on conflict(scope_key,action,window_start) do update set count=rate_limit_buckets.count+1,updated_at=now() returning count",&[&scope,&action,&seconds]).await?.get(0);
+    let count: i32 = app
+        .db()
+        .await?
+        .query_one(
+            "insert into rate_limit_buckets(scope_key,action,window_start,count)
+        values($1,$2,to_timestamp(floor(extract(epoch
+        from now())/$3::int)*$3),1)
+        on conflict(scope_key,action,window_start) do
+        update
+        set count=rate_limit_buckets.count+1,updated_at=now()
+        returning count",
+            &[&scope, &action, &seconds],
+        )
+        .await?
+        .get(0);
     if count > max {
         Err(Failure(
             StatusCode::TOO_MANY_REQUESTS,
-            "Đã đạt giới hạn yêu cầu. Hãy thử lại sau.",
+            say(
+                "Đã đạt giới hạn yêu cầu. Hãy thử lại sau.",
+                "Request limit reached. Try again later.",
+            ),
         ))
     } else {
         Ok(())
     }
 }
+
 fn check(s: &str, max: usize) -> Result<&str> {
     if s.trim().is_empty() || s.contains('\0') || s.chars().count() > max {
         return Err(BAD);
     }
     Ok(s)
 }
+
 fn one(n: u64) -> Result<()> {
     if n == 1 { Ok(()) } else { Err(STALE) }
 }
+
 async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     let mut res = if req.method() == Method::POST
         && req.headers().get("origin").and_then(|x| x.to_str().ok()) != Some(app.origin.as_str())
     {
         DENIED.into_response()
     } else {
-        next.run(req).await
+        let english = auth::cookie(req.headers(), "lang") == Some("en");
+        views::EN.scope(english, next.run(req)).await
     };
     for (key, value) in [
         ("cache-control", "no-store"),
@@ -138,12 +180,24 @@ async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     }
     res
 }
+
 async fn health(State(app): State<App>) -> Result<axum::Json<Value>> {
-    app.db().await?.query_one("select (select goal from practice_cases where false),(select lesson from journal_entries where false)",&[]).await?;
+    app.db()
+        .await?
+        .query_one(
+            "select (select goal
+        from practice_cases
+        where false),(select lesson
+        from journal_entries
+        where false)",
+            &[],
+        )
+        .await?;
     Ok(axum::Json(
         json!({"status":"ok","version":option_env!("BUILD_SHA").unwrap_or("local")}),
     ))
 }
+
 fn router(app: App) -> Router {
     Router::new()
         .route("/api/health", get(health))
@@ -175,6 +229,16 @@ fn router(app: App) -> Router {
         .route("/knowledge", get(library::home))
         .route("/ask", get(library::home))
         .route("/api/ask", post(library::ask))
+        .route("/api/assist", post(library::assist))
+        .route(
+            "/api/library/import",
+            post(|| async {
+                (
+                    StatusCode::GONE,
+                    axum::Json(json!({"error":"precomputed-import-only"})),
+                )
+            }),
+        )
         .route("/reflection", get(workspace::journal))
         .route("/principles", get(workspace::principles))
         .route("/practice", get(workspace::practice))
@@ -193,13 +257,14 @@ fn router(app: App) -> Router {
         .fallback(|| async {
             (
                 StatusCode::NOT_FOUND,
-                views::notice("Không tìm thấy trang."),
+                views::notice(say("Không tìm thấy trang.", "Page not found.")),
             )
         })
         .layer(DefaultBodyLimit::max(640 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), protect))
         .with_state(app)
 }
+
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let origin = env::var("APP_ORIGIN")?;
@@ -226,7 +291,15 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let pool = Pool::builder(Manager::new(cfg, NoTls))
         .max_size(12)
         .build()?;
-    pool.get().await?.simple_query("select 1").await?;
+    match env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => {
+            pool.get().await?.simple_query("select 1").await?;
+        }
+        [cmd] if matches!(cmd.as_str(), "migrate" | "schema-check") => {
+            return schema::run(pool.get().await?, cmd == "migrate").await;
+        }
+        _ => return Err("expected no arguments, migrate or schema-check".into()),
+    }
     let builder = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -258,6 +331,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .await?;
     Ok(())
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
