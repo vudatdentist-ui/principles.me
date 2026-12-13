@@ -1,0 +1,203 @@
+name: Rust verification
+on:
+  push:
+    branches: [main, 'rebuild/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  foundation:
+    name: Principles Foundation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup override set 1.100.1
+      - run: cargo test --locked
+  harness:
+    name: Principles Harness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          python .harness/apply.py check
+          touch ops/.env.runtime
+          RELEASE="$GITHUB_SHA" docker compose -f ops/compose.yaml config -q
+  lint:
+    name: Principles Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup override set 1.100.1
+      - run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          node --check src/app.js
+          node --check tests/browser.cjs
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Audit dependencies and scan secrets
+        run: |
+          curl -fsSL https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz -o /tmp/audit.tgz
+          echo 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  /tmp/audit.tgz' | sha256sum -c -
+          tar xf /tmp/audit.tgz -C /tmp
+          /tmp/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit audit --deny warnings
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/leaks.tgz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/leaks.tgz' | sha256sum -c -
+          tar xf /tmp/leaks.tgz -C /tmp gitleaks
+          /tmp/gitleaks dir --redact .
+  security:
+    name: CodeQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: rust,javascript-typescript,python
+          build-mode: none
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+  ui:
+    name: Principles UI Audit
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: browser-views
+          path: screens
+      - name: Verify desktop and mobile renders
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          desktop = {'login', 'library'}
+          mobile = {'goals', 'journal', 'learning', 'organization', 'practice', 'principles'}
+          seen = set()
+          for name in sorted(desktop | mobile):
+              with Image.open(Path('screens') / (name + '.png')) as source:
+                  view = source.convert('L')
+              assert view.size == ((1360, 850) if name in desktop else (390, 844)), name
+              assert view.tobytes() not in seen, name
+              seen.add(view.tobytes())
+              body = view.crop((0, 120, view.width, view.height))
+              background = Image.new('L', body.size, body.getpixel((0, 0)))
+              contrast = ImageChops.difference(body, background)
+              assert sum(contrast.histogram()[80:]) > 400, (name, 'missing or low contrast content')
+          PY
+  verify:
+    name: Principles Playwright
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    services:
+      database:
+        image: postgres:17
+        env:
+          POSTGRES_DB: rebuild
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 8
+    env:
+      DATABASE_URL: postgres://postgres@127.0.0.1:5432/rebuild
+      BUILD_SHA: ${{ github.sha }}
+      APP_ORIGIN: http://127.0.0.1:3848
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup override set 1.100.1
+      - run: cargo build --locked
+      - name: Browser and real PostgreSQL
+        run: |
+          target/debug/principles migrate
+          target/debug/principles schema-check
+          npm install --prefix /tmp/browser --no-audit --no-fund --ignore-scripts @playwright/test@1.61.1
+          /tmp/browser/node_modules/.bin/playwright install --with-deps chromium
+          mkdir /tmp/screens
+          SCREEN_DIR=/tmp/screens NODE_PATH=/tmp/browser/node_modules node tests/browser.cjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-views
+          path: /tmp/screens
+          if-no-files-found: error
+          retention-days: 1
+      - name: Restore and start isolated Linux release
+        run: |
+          docker exec ${{ job.services.database.id }} pg_dump -U postgres -Fc rebuild >/tmp/backup
+          docker exec ${{ job.services.database.id }} createdb -U postgres recovery
+          docker exec -i ${{ job.services.database.id }} pg_restore -U postgres -d recovery -e </tmp/backup
+          export DATABASE_URL=postgres://postgres@127.0.0.1:5432/recovery
+          test "$(psql "$DATABASE_URL" -Atc 'select max(length(situation)) from practice_cases')" = 32000
+          cargo build --locked --release
+          target/release/principles schema-check
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE web LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+          GRANT USAGE ON SCHEMA public TO web;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO web;
+          REVOKE INSERT, UPDATE, DELETE ON schema_migrations FROM web;
+          SQL
+          export DATABASE_URL=postgres://web@127.0.0.1:5432/recovery
+          test "$(psql "$DATABASE_URL" -Atc "select has_schema_privilege(current_user,'public','CREATE') or has_table_privilege(current_user,'schema_migrations','UPDATE')")" = f
+          export APP_ORIGIN=https://principles.invalid AUTH_SIGNUP_MODE=open AUTH_EMAIL_VERIFICATION_MODE=optional AUTH_ATTEMPTS_PER_15_MINUTES=120
+          export PMAIL_SSO_SECRET=$(openssl rand -hex 32)
+          target/release/principles &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          local_url=http://127.0.0.1:3848
+          curl -fsS --retry 5 --retry-connrefused "$local_url/api/health" | jq -e --arg sha "$BUILD_SHA" '.version==$sha and .status=="ok"'
+          curl -fsS -H "Content-Type: application/json" -D /tmp/sso -o /dev/null "$local_url/api/auth/pmail/start"
+          grep -qi '^location: https://mail.principles.me/principles/authorize?' /tmp/sso
+          grep -qi '^set-cookie: __Host-principles-pmail=.*HttpOnly.*Secure' /tmp/sso
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$local_url/api/auth/pmail/callback?state=invalid&code=invalid")" = 403
+          python - <<'PY'
+          import json, secrets, urllib.error, urllib.request
+          payload = json.dumps(dict(email='signup@principles.invalid', password=secrets.token_urlsafe(32))).encode()
+          for route, status in [('signup', 503), ('signin', 403)]:
+              req = urllib.request.Request('http://127.0.0.1:3848/api/auth/'+route, data=payload,
+                    headers={'Origin':'https://principles.invalid','Content-Type':'application/json'})
+              try:
+                  urllib.request.urlopen(req, timeout=10)
+                  raise RuntimeError('unverified account gained access')
+              except urllib.error.HTTPError as e:
+                  assert e.code == status and 'Set-Cookie' not in e.headers
+          PY
+          cd target/release
+          sha256sum principles > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: principles-linux-${{ github.sha }}
+          path: |
+            target/release/principles
+            target/release/SHA256SUMS
+          retention-days: 7

@@ -1,0 +1,80 @@
+name: principles-rust
+x-safe: &safe
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  logging:
+    driver: local
+    options:
+      max-size: 8m
+      max-file: "3"
+
+services:
+  edge:
+    <<: *safe
+    image: nginx@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    container_name: principles-rust-edge
+    user: "101:101"
+    entrypoint: [nginx, -c, /etc/nginx/nginx.conf, -g, "daemon off;"]
+    networks:
+      coolify: {}
+      principles-data: {}
+      principles-ingress:
+        ipv4_address: 172.30.94.3
+    mem_limit: 96m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    volumes:
+      - ./gateway.conf:/etc/nginx/nginx.conf:ro
+    healthcheck:
+      test: [CMD, wget, -q, -T, "3", -O, /dev/null, http://127.0.0.1:3848/api/health]
+      start_period: 25s
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.services.principles-rust.loadbalancer.server.port: "3002"
+      traefik.http.routers.principles-rust.entrypoints: https
+      traefik.http.routers.principles-rust.priority: "1000"
+      traefik.http.routers.principles-rust.rule: Host(`principles.me`) || Host(`www.principles.me`)
+      traefik.http.routers.principles-rust.tls: "true"
+      traefik.http.routers.principles-rust.tls.certresolver: letsencrypt
+      traefik.http.routers.principles-rust-http.entrypoints: http
+      traefik.http.routers.principles-rust-http.priority: "1000"
+      traefik.http.routers.principles-rust-http.rule: Host(`principles.me`) || Host(`www.principles.me`)
+      traefik.http.routers.principles-rust-http.middlewares: principles-rust-tls
+      traefik.http.middlewares.principles-rust-tls.redirectscheme.scheme: https
+
+  web:
+    <<: *safe
+    image: gcr.io/distroless/cc-debian13@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+    container_name: principles-rust-web
+    network_mode: service:edge
+    depends_on:
+      edge:
+        condition: service_started
+        restart: true
+    user: "65532:65532"
+    mem_limit: 384m
+    cpus: 1.5
+    working_dir: /app
+    entrypoint: [/app/principles]
+    stop_grace_period: 70s
+    env_file:
+      - path: .env.runtime
+        format: raw
+    volumes:
+      - ./releases/${RELEASE:?required}/principles:/app/principles:ro
+      - ./releases/${RELEASE:?required}/db:/app/db:ro
+
+networks:
+  coolify:
+    external: true
+  principles-data:
+    external: true
+  principles-ingress:
+    external: true

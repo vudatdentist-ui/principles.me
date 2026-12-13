@@ -1,0 +1,37 @@
+[package]
+name = "principles"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+axum = { version = "0.8", features = ["form"] }
+base64 = "0.22"
+deadpool-postgres = "0.14"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.4"
+maud = "0.27"
+scrypt = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["macros","rt-multi-thread","signal"] }
+tokio-postgres = { version = "0.7", features = ["with-uuid-1","with-serde_json-1"] }
+uuid = { version = "1", features = ["serde","v4"] }
+
+[target.'cfg(not(windows))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls","json","query"] }
+rustls = { version = "0.23", default-features = false, features = ["std","aws_lc_rs","prefer-post-quantum"] }
+
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["native-tls","json","query"] }
+
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 1
