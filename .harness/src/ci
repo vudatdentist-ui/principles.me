@@ -1,4 +1,4 @@
-name: Rust candidate
+name: Rust verification
 on:
   push:
     branches: [main, 'rebuild/**']
@@ -30,6 +30,9 @@ jobs:
       - name: Harness and toolchain
         run: |
           python .harness/apply.py check
+          touch ops/.env.runtime
+          RELEASE="$BUILD_SHA" docker compose -f ops/compose.yaml config -q
+          rm ops/.env.runtime
           rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
           rustup override set 1.100.1
           cargo fmt --check
