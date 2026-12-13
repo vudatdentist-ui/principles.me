@@ -77,7 +77,9 @@ async function main(){
  await post(page,wb,note);
  const [id,version]=sql("select id,xmin::text from journal_entries where workspace_id='"+a.space+"'").split('|');
  await post(other,wb,{...note,action:'remove',id,version},409);
- await post(page,wb,{...note,action:'edit',id,version});
+ const race=await Promise.all(Array.from({length:6},()=>page.request.post(base+wb,{form:{...note,action:'edit',id,version},headers:{origin:base},maxRedirects:0})));
+ assert.equal(race.filter(r=>r.status()===303).length,1);
+ assert.equal(race.filter(r=>r.status()===409).length,5);
  await post(page,wb,{...note,action:'edit',id,version},409);
  assert.equal((await other.request.get(base+'/practice?from='+id)).status(),409);
  await page.fill('[name=question]','Làm sao học tốt?');await click('Hỏi thư viện');
@@ -111,7 +113,7 @@ async function main(){
  const last=table=>sql("select id from "+table+" where workspace_id='"+a.space+"' order by created_at desc limit 1");
  const cases=[];
  for(let i=0;i<2;i++){
- await change('goal',null,'Học tốt','Tiến bộ');
+ await change('goal',null,'Học tốt','Tiến bộ',{measures:'Số bài đã đọc',success_conditions:'Mỗi ngày',non_negotiables:'Thời gian ngủ',accepted_tradeoffs:'Ít xem TV hơn'});
  const goal=last('goals');await change('observe',goal,'Học mỗi tối');await change('problem',goal,'Chưa hiểu');
  await change('diagnose',last('problems'),'Thiếu tập trung');
  await change('design',last('diagnoses'),'Đọc sâu','Hiểu bài',{reason:'Thực hành',signal:'Làm bài'});
@@ -122,7 +124,7 @@ async function main(){
  cases.push(last('reflections'));
  }
  await change('pattern',cases[0],'Đọc sâu','Thử lại',{second:cases[1]});
- await go('/me');await shot('goals');
+ await go('/me');assert((await page.locator('main').innerText()).includes('Số bài đã đọc'));await shot('goals');
  const before=sql("select count(*) from goals");
  await page.locator('input[name=body]').first().fill('Tập luyện');
  await click('Nhờ AI góp ý bản nháp');
@@ -153,6 +155,11 @@ async function main(){
  await go('/organization');await shot('organization');
  const response=await post(page,'/account',{action:'export',password},200);
  assert.equal((await response.json()).practice_cases[0].situation,exact);
+ const verify=randomUUID();
+ sql("insert into email_verification_tokens(user_id,token_hash,expires_at) values('"+c.user+"','"+digest(verify)+"',now()+interval '1 hour')");
+ await outsider.goto(base+'/verify-email?token='+verify);
+ await post(outsider,'/api/auth/verify',{token:verify},200);
+ await post(outsider,'/api/auth/verify',{token:verify},400);
  const key=randomUUID();
  sql("insert into password_reset_tokens(user_id,token_hash,expires_at) values('"+c.user+"','"+digest(key)+"',now()+interval '1 hour')");
  const reset={token:key,password:randomUUID()};

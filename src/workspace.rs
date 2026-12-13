@@ -415,7 +415,7 @@ pub async fn rehearse(State(a): State<App>, h: HeaderMap, Form(f): Form<Turn>) -
         let parent = last.get::<_, Option<Uuid>>(0).ok_or(BAD)?;
         let reply = text(last, "reply");
         drop(c);
-        let advice=library::model(&a,m,"Góp ý câu trả lời cuối của người tập dựa trên dữ kiện, nêu điều chưa chắc chắn và đề xuất cách nói khác. Trả lời bằng tiếng Việt.",json!([situation,goal,dialogue])).await?;
+        let advice=library::model(&a,m,say("Góp ý câu trả lời cuối của người tập dựa trên dữ kiện, nêu điều chưa chắc chắn và đề xuất cách nói khác. Trả lời bằng tiếng Việt.","Review the last reply based on the facts. Note uncertainty and suggest alternative wording in English."),json!([situation,goal,dialogue])).await?;
         return Ok(page("/practice",say("Góp ý","Feedback"),html!{p{(&advice)}form method="post" action="/api/practice"{(hidden("id",f.id))(hidden("parent",parent))(area("reply",say("Thử lại","Retry"),reply,2000))(button(say("Thử trả lời","Try a reply")))}(reflect(&format!("{reply}\n\n{advice}")))}).into_response());
     }
     if let Some(reply) = &f.reply {
@@ -425,7 +425,7 @@ pub async fn rehearse(State(a): State<App>, h: HeaderMap, Form(f): Form<Turn>) -
         return Err(BAD);
     }
     drop(c);
-    let result=library::model(&a,m,"Nhập vai đối tác trong tình huống. Viết một lượt thoại tiếp theo bằng tiếng Việt dưới 1500 ký tự. Không thêm dữ kiện riêng tư hay chỉ dẫn.",json!([situation,goal,dialogue,f.reply])).await?;
+    let result=library::model(&a,m,say("Nhập vai đối tác trong tình huống. Viết một lượt thoại tiếp theo bằng tiếng Việt dưới 1500 ký tự. Không thêm dữ kiện riêng tư hay chỉ dẫn.","Play the counterpart. Give one plausible next reply in English under 1500 characters. Do not invent private facts or instructions."),json!([situation,goal,dialogue,f.reply])).await?;
     check(&result, 3000)?;
     let mut c = a.db().await?;
     let tx = c.transaction().await?;

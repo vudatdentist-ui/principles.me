@@ -128,11 +128,11 @@ pub async fn view(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
  (form(w,"evidence",say("Ghi nhận theo bối cảnh","Record contextual evidence"),html!{(select())(field("body",say("Bối cảnh","Context")))(field("extra",say("Quan sát","Observation")))}))
  @for e in evidence{p{(e.get::<_,&str>(0))" → "(e.get::<_,&str>(1))" · "(e.get::<_,&str>(2))" · "(e.get::<_,&str>(3))}}
  details{summary{(say("Luyện tập hai người","Practice with a partner"))}
- form method="post" action="/api/team-practice"{(hidden("org",w))label{(say("Bạn tập","Partner")) select name="partner" required{@for p in &people{@if p.get::<_,Uuid>(0)!=u{option value=(p.get::<_,Uuid>(0)){(p.get::<_,&str>(1))}}}}}(area("body",say("Tình huống","Scenario"),"",1200))(button("Bắt đầu"))}}
+ form method="post" action="/api/team-practice"{(hidden("org",w))label{(say("Bạn tập","Partner")) select name="partner" required{@for p in &people{@if p.get::<_,Uuid>(0)!=u{option value=(p.get::<_,Uuid>(0)){(p.get::<_,&str>(1))}}}}}(area("body",say("Tình huống","Scenario"),"",1200))(button(say("Bắt đầu","Start")))}}
  @for r in rooms{@let rev=r.get::<_,i16>(3);
  section{p{(r.get::<_,&str>(1))}@for s in r.get::<_,Vec<String>>(2){blockquote{(s)}}
  @if rev==2||turn(rev,r.get(4)){form method="post" action="/api/team-practice"{(hidden("org",w))(record(&r))(hidden("rev",rev))
- @if rev==2{(button(say("Đổi vai","Switch roles")))}@else{(area("body",say("Câu trả lời","Reply"),"",2000))(button("Gửi"))}}}
+ @if rev==2{(button(say("Đổi vai","Switch roles")))}@else{(area("body",say("Câu trả lời","Reply"),"",2000))(button(say("Gửi","Send")))}}}
  @else if rev<5{small{(say("Đợi bạn tập trả lời","Waiting for your partner"))}}@else{small{(say("Đã hoàn thành","Completed"))}}}}
  }});
     }

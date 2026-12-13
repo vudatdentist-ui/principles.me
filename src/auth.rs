@@ -181,7 +181,19 @@ fn open() -> bool {
 }
 
 fn sso() -> bool {
-    setting("PMAIL_SSO_SECRET").is_ok_and(|k| k.len() >= 32)
+    setting("PMAIL_SSO_SECRET").is_ok_and(|key| {
+        key.len() == 64
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    })
+}
+
+fn opaque(value: &str) -> bool {
+    value.len() == 43
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 #[derive(Deserialize, Default)]
@@ -475,8 +487,11 @@ pub async fn callback(
         .and_then(|v| v.split_once('.'))
         .ok_or(DENIED)?;
     if !sso()
-        || state.len() != 43
-        || verifier.len() != 43
+        || !a.origin.starts_with("https:")
+        || !opaque(state)
+        || !opaque(verifier)
+        || !opaque(&q.state)
+        || !opaque(&q.code)
         || !bool::from(state.as_bytes().ct_eq(q.state.as_bytes()))
     {
         return Err(DENIED);
@@ -485,7 +500,8 @@ pub async fn callback(
         .http
         .post("https://mail.principles.me/login/principles/exchange")
         .bearer_auth(setting("PMAIL_SSO_SECRET")?)
-        .json(&json!({"code":check(&q.code,512)?,"verifier":verifier}))
+        .timeout(Duration::from_secs(7))
+        .json(&json!({"code":q.code,"verifier":verifier}))
         .send()
         .await?
         .error_for_status()?
@@ -494,6 +510,9 @@ pub async fn callback(
     if !email.ends_with("@principles.me")
         || email.matches('@').count() != 1
         || email.len() <= 14
+        || email.len() > 78
+        || email.chars().any(|c| c.is_control() || c.is_whitespace())
+        || subject.len() > 10
         || !subject
             .parse::<u64>()
             .is_ok_and(|n| n > 0 && n.to_string() == subject)

@@ -12,7 +12,7 @@ pub async fn goals(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
     let w = m.space;
     let goals = c
         .query(
-            "select id,desired_state,why_it_matters
+            "select id,desired_state,why_it_matters,success_conditions,measures,accepted_tradeoffs,non_negotiables
         from goals
         where workspace_id=$1
         order by created_at desc",
@@ -52,13 +52,34 @@ pub async fn goals(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
         from reflections
         where workspace_id=$1 ) t
         order by created_at,id",&[&w]).await?;
+    let details = [
+        (
+            "success_conditions",
+            say("Điều kiện thành công", "Success conditions"),
+        ),
+        ("measures", say("Cách đo tiến bộ", "Progress measures")),
+        (
+            "accepted_tradeoffs",
+            say("Đánh đổi chấp nhận được", "Acceptable tradeoffs"),
+        ),
+        (
+            "non_negotiables",
+            say("Điều không thể đánh đổi", "Non-negotiables"),
+        ),
+    ];
     Ok(page(
         "/me",
         say("Mục tiêu", "Goals"),
         html! {
-               form method="post"{(hidden("op","goal"))(field("body",say("Bạn muốn đạt được điều gì?","What do you want to achieve?")))(field("extra",say("Vì sao điều đó quan trọng?","Why does this matter?")))(button(say("Thêm mục tiêu","Add goal")))}
+               form method="post"{(hidden("op","goal"))(field("body",say("Bạn muốn đạt được điều gì?","What do you want to achieve?")))(field("extra",say("Vì sao điều đó quan trọng?","Why does this matter?")))details{
+                summary{(say("Điều kiện và giới hạn","Success and constraints"))}
+                @for (key,label) in details{label{(label) input name=(key) maxlength="2000";}}
+               }(button(say("Thêm mục tiêu","Add goal")))}
                @for g in goals{article{
                h2{(g.get::<_,&str>(1))}p{(g.get::<_,Option<&str>>(2).unwrap_or_default())}
+               @for (key,label) in details{
+                  @if let Some(v)=g.get::<_,Option<&str>>(key){p{strong{(label)}" · "(v)}}
+               }
                (step("observe",&g,say("Ghi nhận thực tế","Record reality"),field("body",say("Bạn quan sát được gì?","What did you observe?"))))
                (step("problem",&g,say("Xác định vấn đề","Identify a problem"),field("body",say("Điều gì cản trở bạn?","What is getting in your way?"))))
                @for r in &timeline{@if r.get::<_,Option<Uuid>>(1)==Some(g.get(0)){
@@ -148,6 +169,10 @@ pub struct Change {
     op: String,
     id: Option<Uuid>,
     second: Option<Uuid>,
+    success_conditions: Option<String>,
+    measures: Option<String>,
+    accepted_tradeoffs: Option<String>,
+    non_negotiables: Option<String>,
     body: String,
     #[serde(default)]
     extra: String,
@@ -192,8 +217,14 @@ pub async fn change(State(a): State<App>, h: HeaderMap, Form(f): Form<Change>) -
         f.id.ok_or(BAD)?
     };
     let n=match f.op.as_str(){
- "goal"=>tx.execute("insert into goals(workspace_id,created_by_user_id,desired_state,why_it_matters)
-        values($1,$2,$3,$4)",&[&w,&u,&b,&x()?]).await?,
+ "goal"=>{
+ for item in [&f.success_conditions,&f.measures,&f.accepted_tradeoffs,&f.non_negotiables].into_iter().flatten(){
+ if item.chars().count()>2000{return Err(BAD)}
+ }
+ tx.execute("insert into goals(workspace_id,created_by_user_id,desired_state,why_it_matters,
+        success_conditions,measures,accepted_tradeoffs,non_negotiables)
+        values($1,$2,$3,$4,nullif($5,''),nullif($6,''),nullif($7,''),nullif($8,''))",
+        &[&w,&u,&b,&x()?,&f.success_conditions,&f.measures,&f.accepted_tradeoffs,&f.non_negotiables]).await?},
  "observe"=>{observe(&tx,m,id,b).await?;1}
  "problem"=>tx.execute("insert into problems(workspace_id,created_by_user_id,goal_id,statement)
         values($1,$2,$3,$4)",&[&w,&u,&id,&b]).await?,
