@@ -2,8 +2,10 @@
 
 mod auth;
 mod evolution;
+mod learning;
 mod library;
 mod organization;
+mod people;
 mod schema;
 mod views;
 mod workspace;
@@ -195,9 +197,10 @@ where
 
 async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     let api = is_json(&req)
-        || matches!(req.uri().path(), "/api/me" | "/api/library")
-        || (req.method() == Method::GET && req.uri().path() == "/api/practice");
-    let mut res = if req.method() == Method::POST
+        || (req.method() == Method::GET
+            && req.uri().path().starts_with("/api/")
+            && !req.uri().path().starts_with("/api/auth/pmail/"));
+    let mut res = if !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS)
         && req.headers().get("origin").and_then(|x| x.to_str().ok()) != Some(app.origin.as_str())
     {
         DENIED.into_response()
@@ -317,6 +320,20 @@ fn router(app: App) -> Router {
             "/organization",
             get(organization::view).post(organization::change),
         )
+        .route("/api/evolution/state", get(people::state))
+        .route("/api/people/{*operation}", post(people::submit))
+        .route("/api/people/state", get(people::state))
+        .route("/api/people/execution/state", get(people::state))
+        .route("/api/learning/state", get(learning::state))
+        .route("/api/learning/patterns/propose", post(learning::propose))
+        .route("/api/learning/patterns/reject", post(learning::reject))
+        .route("/api/learning/patterns", post(learning::accept))
+        .route("/api/learning/principles/revise", post(learning::revise))
+        .route("/api/organization/state", get(organization::state))
+        .route(
+            "/api/organization/{resource}",
+            post(organization::update).patch(organization::update),
+        )
         .route("/api/team-practice", post(organization::play))
         .fallback(|| async {
             (
@@ -389,11 +406,21 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     ))
     .await?;
     axum::serve(listener, router(app))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+        .with_graceful_shutdown(shutdown())
         .await?;
     Ok(())
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {_=term.recv()=>{},_=tokio::signal::ctrl_c()=>{}}
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[cfg(test)]

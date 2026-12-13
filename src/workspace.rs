@@ -87,6 +87,7 @@ pub async fn principles(
             &[&m.space],
         )
         .await?;
+    let pending=c.query("select id,trigger,rule,rationale from principles where workspace_id=$1 and acceptance_state='pending' order by created_at desc",&[&m.space]).await?;
     let history = c
         .query(
             "select principle_id,previous_rule,previous_rationale,reason
@@ -113,6 +114,25 @@ pub async fn principles(
         @if let Some(origin)=q.from{(hidden("origin",origin))blockquote{(context)}}
         (field("title",say("Nguyên tắc mới","New principle"))) label{(say("Giải thích (tuỳ chọn)","Explanation (optional)")) textarea name="body" maxlength="3000"{}}
         (button(say("Lưu nguyên tắc","Save principle")))}
+        @for candidate in pending{
+            article{
+            small{(say("AI đề xuất · Chưa áp dụng","AI suggestion · Not yet applied"))}
+            p{(text(&candidate,"trigger"))}h2{(text(&candidate,"rule"))}p{(text(&candidate,"rationale"))}
+            form method="post" action="/api/people/principles/review"{
+                (hidden("principleId",candidate.get::<_,Uuid>(0)))
+                button name="action" value="accept"{(say("Chấp nhận","Accept"))}
+                button.secondary name="action" value="reject"{(say("Bỏ đề xuất","Reject suggestion"))}
+            }
+            details{summary{(say("Chỉnh sửa trước khi lưu","Edit before saving"))}
+              form method="post" action="/api/people/principles/review"{
+                (hidden("principleId",candidate.get::<_,Uuid>(0)))(hidden("action","revise"))
+                (area("trigger",say("Khi nào","When"),text(&candidate,"trigger"),800))
+                (area("rule",say("Nguyên tắc","Principle"),text(&candidate,"rule"),800))
+                (area("rationale",say("Lý do","Rationale"),text(&candidate,"rationale"),1000))
+                (button(say("Lưu thay đổi","Save changes")))
+              }
+            }}
+        }
         @if !rules.is_empty(){label{(say("Tìm nguyên tắc","Search principles")) input type="search" data-search;}}
         @for r in rules{@let id=r.get::<_,Uuid>("id");@let rule=text(&r,"rule");
         article data-result{

@@ -93,6 +93,7 @@ pub async fn goals(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
                (step("outcome",r,say("Đánh giá bằng quan sát","Review the observed result"),html!{(field("body",say("Kết quả thực tế","Actual outcome")))select name="extra"{@for (v,label) in [("improved",say("Tốt hơn","Improved")),("mixed",say("Đan xen","Mixed")),("worse",say("Kém hơn","Worse")),("unclear",say("Chưa rõ","Unclear"))]{option value=(v){(label)}}}}))}
                "Hành động"=>{(step("status",r,say("Cập nhật hành động","Update action"),html!{select name="body"{option value="completed"{(say("Hoàn thành","Complete"))}option value="cancelled"{(say("Hủy","Cancel"))}option value="pending"{(say("Mở lại","Reopen"))}}}))}
                "Kết quả"=>{(step("reflect",r,say("Phản tư về kết quả","Reflect on the outcome"),html!{(field("body",say("Điều đã xảy ra","What happened?")))(field("extra",say("Điều rút ra","Lesson")))}))}
+               "Phản tư"=>{form method="post" action="/api/people/principles/propose"{(hidden("reflectionId",r.get::<_,Uuid>(0)))(button(say("Đề xuất nguyên tắc từ phản tư","Propose a principle from this reflection")))}}
                _=>{}
                }
                }
@@ -130,7 +131,7 @@ pub async fn learning(State(a): State<App>, h: HeaderMap) -> Result<Html<String>
         .await?;
     let patterns = c
         .query(
-            "select id,statement,implication,lifecycle_state
+            "select id,statement,implication,lifecycle_state,supporting_evidence,contradicting_evidence,uncertainty
         from learning_patterns
         where workspace_id=$1
         order by created_at desc",
@@ -142,11 +143,18 @@ pub async fn learning(State(a): State<App>, h: HeaderMap) -> Result<Html<String>
         say("Học hỏi", "Learning"),
         html! {
         a href="/me"{(say("Xem lại mục tiêu và kết quả","Review goals and outcomes"))}
-        @if cases.len()>=2{form method="post"{(hidden("op","pattern"))
+        @if cases.len()>=2{
+        form method="post" action="/api/learning/patterns/propose"{
+        small{(say("AI sẽ đối chiếu hai lần phản tư gần nhất và một nguyên tắc của bạn.","AI will compare your last two reflections and one of your principles."))}
+        (button(say("Tìm điểm chung với AI","Find patterns with AI")))}
+        form method="post"{(hidden("op","pattern"))
         @for name in ["id","second"]{label{(say("Chọn một lần phản tư","Select a reflection")) select name=(name){@for (idx,r) in cases.iter().enumerate(){option value=(r.get::<_,Uuid>(0)) selected[idx==usize::from(name=="second")]{(r.get::<_,&str>(1))}}}}}
         (field("body",say("Điều có vẻ lặp lại","What seems to repeat?")))(field("extra",say("Bạn muốn thử điều gì?","What would you like to try?")))(button(say("Lưu giả thuyết","Save hypothesis")))}
         }@else{p{(say("Cần ít nhất hai lần phản tư về kết quả để so sánh.","Compare at least two completed reflections to identify a pattern."))}}
         @for r in patterns{article{h2{(r.get::<_,&str>(1))}p{(r.get::<_,&str>(2))}small{(r.get::<_,&str>(3))}
+        @for (idx,label) in [(4,say("Bằng chứng","Supporting evidence")),(5,say("Phản biện","Counterevidence")),(6,say("Điều chưa rõ","Uncertainty"))]{
+            @if let Some(s)=r.get::<_,Option<&str>>(idx){p{strong{(label)}" · "(s)}}
+        }
         @if r.get::<_,&str>(3)=="active" && !rules.is_empty(){
           details{summary{(say("Điều chỉnh nguyên tắc","Revise a principle"))}
            @for rule in &rules{
@@ -164,22 +172,22 @@ pub async fn learning(State(a): State<App>, h: HeaderMap) -> Result<Html<String>
     ))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct Change {
-    op: String,
-    id: Option<Uuid>,
-    second: Option<Uuid>,
-    success_conditions: Option<String>,
-    measures: Option<String>,
-    accepted_tradeoffs: Option<String>,
-    non_negotiables: Option<String>,
-    body: String,
+    pub op: String,
+    pub id: Option<Uuid>,
+    pub second: Option<Uuid>,
+    pub success_conditions: Option<String>,
+    pub measures: Option<String>,
+    pub accepted_tradeoffs: Option<String>,
+    pub non_negotiables: Option<String>,
+    pub body: String,
     #[serde(default)]
-    extra: String,
+    pub extra: String,
     #[serde(default)]
-    signal: String,
+    pub signal: String,
     #[serde(default)]
-    reason: String,
+    pub reason: String,
 }
 
 async fn observe(tx: &Transaction<'_>, m: Member, goal: Uuid, body: &str) -> Result<(Uuid, Uuid)> {
@@ -206,10 +214,34 @@ async fn observe(tx: &Transaction<'_>, m: Member, goal: Uuid, body: &str) -> Res
 
 pub async fn change(State(a): State<App>, h: HeaderMap, Form(f): Form<Change>) -> Result<Redirect> {
     let m = auth::require(&a, &h).await?;
-    let (w, u) = (m.space, m.user);
     let mut c = a.db().await?;
     let tx = c.transaction().await?;
-    let b = check(&f.body, 8000)?;
+    commit(&tx, m, &f).await?;
+    tx.commit().await?;
+    Ok(Redirect::to(
+        if matches!(f.op.as_str(), "pattern" | "apply" | "evaluate") {
+            "/learning"
+        } else {
+            "/me"
+        },
+    ))
+}
+
+pub async fn commit(tx: &Transaction<'_>, m: Member, f: &Change) -> Result<Uuid> {
+    let (w, u) = (m.space, m.user);
+    let mut saved = Uuid::new_v4();
+    let b = if f.op == "reflect" && f.body.is_empty() {
+        ""
+    } else {
+        check(&f.body, 8000)?
+    };
+    if (f.op == "status" && !matches!(b, "completed" | "pending" | "cancelled"))
+        || (f.op == "outcome"
+            && !matches!(f.extra.as_str(), "improved" | "mixed" | "worse" | "unclear"))
+        || (f.op == "evaluate" && !matches!(b, "challenged" | "active" | "retired"))
+    {
+        return Err(BAD);
+    }
     let x = || check(&f.extra, 8000);
     let id = if f.op == "goal" {
         Uuid::nil()
@@ -222,37 +254,37 @@ pub async fn change(State(a): State<App>, h: HeaderMap, Form(f): Form<Change>) -
  if item.chars().count()>2000{return Err(BAD)}
  }
  tx.execute("insert into goals(workspace_id,created_by_user_id,desired_state,why_it_matters,
-        success_conditions,measures,accepted_tradeoffs,non_negotiables)
-        values($1,$2,$3,$4,nullif($5,''),nullif($6,''),nullif($7,''),nullif($8,''))",
-        &[&w,&u,&b,&x()?,&f.success_conditions,&f.measures,&f.accepted_tradeoffs,&f.non_negotiables]).await?},
- "observe"=>{observe(&tx,m,id,b).await?;1}
- "problem"=>tx.execute("insert into problems(workspace_id,created_by_user_id,goal_id,statement)
-        values($1,$2,$3,$4)",&[&w,&u,&id,&b]).await?,
- "diagnose"=>tx.execute("insert into diagnoses(workspace_id,created_by_user_id,goal_id,problem_id,symptom,root_cause_hypothesis,acceptance_state)
-        select workspace_id,$2,goal_id,id,statement,$4,'accepted'
+        success_conditions,measures,accepted_tradeoffs,non_negotiables,id,status)
+        values($1,$2,$3,$4,nullif($5,''),nullif($6,''),nullif($7,''),nullif($8,''),$9,'chosen')",
+        &[&w,&u,&b,&x()?,&f.success_conditions,&f.measures,&f.accepted_tradeoffs,&f.non_negotiables,&saved]).await?},
+ "observe"=>{saved=observe(tx,m,id,b).await?.1;1}
+ "problem"=>tx.execute("insert into problems(workspace_id,created_by_user_id,goal_id,statement,id,gap)
+        values($1,$2,$3,$4,$5,nullif($6,''))",&[&w,&u,&id,&b,&saved,&f.extra]).await?,
+ "diagnose"=>tx.execute("insert into diagnoses(workspace_id,created_by_user_id,goal_id,problem_id,symptom,root_cause_hypothesis,acceptance_state,id)
+        select workspace_id,$2,goal_id,id,statement,$4,'accepted',$5
         from problems
         where workspace_id=$1
-        and id=$3",&[&w,&u,&id,&b]).await?,
- "design"=>tx.execute("insert into designs(workspace_id,created_by_user_id,goal_id,problem_id,diagnosis_id,machine_change,rationale,expected_result,success_signal,acceptance_state)
-        select workspace_id,$2,goal_id,problem_id,id,$4,$5,$6,$7,'accepted'
+        and id=$3",&[&w,&u,&id,&b,&saved]).await?,
+ "design"=>tx.execute("insert into designs(workspace_id,created_by_user_id,goal_id,problem_id,diagnosis_id,machine_change,rationale,expected_result,success_signal,acceptance_state,id)
+        select workspace_id,$2,goal_id,problem_id,id,$4,$5,$6,$7,'accepted',$8
         from diagnoses
         where workspace_id=$1
-        and id=$3",&[&w,&u,&id,&b,&check(&f.reason,4000)?,&x()?,&check(&f.signal,4000)?]).await?,
+        and id=$3",&[&w,&u,&id,&b,&check(&f.reason,4000)?,&x()?,&check(&f.signal,4000)?,&saved]).await?,
  "act"=>{tx.query_opt("select id
         from designs
         where workspace_id=$1
         and id=$2
         and lifecycle_state='active'
         for update",&[&w,&id]).await?.ok_or(STALE)?;
- tx.execute("insert into execution_actions(workspace_id,design_id,position,commitment)
-        select $1,$2,coalesce(max(position)+1,0),$3
+ tx.execute("insert into execution_actions(workspace_id,design_id,position,commitment,id)
+        select $1,$2,coalesce(max(position)+1,0),$3,$4
         from execution_actions
         where workspace_id=$1
-        and design_id=$2",&[&w,&id,&b]).await?}
- "status"=>tx.execute("update execution_actions
+        and design_id=$2",&[&w,&id,&b,&saved]).await?}
+ "status"=>{saved=id;tx.execute("update execution_actions
         set status=$3,completed_at=case when $3='completed' then now() end,updated_at=now()
         where workspace_id=$1
-        and id=$2",&[&w,&id,&b]).await?,
+        and id=$2",&[&w,&id,&b]).await?},
  "outcome"=>{
  let goal=tx.query_opt("update designs
         set lifecycle_state='evaluated',updated_at=now()
@@ -270,78 +302,39 @@ pub async fn change(State(a): State<App>, h: HeaderMap, Form(f): Form<Change>) -
         and design_id=$2
         and status='pending')
         returning goal_id",&[&w,&id]).await?.ok_or(STALE)?.get(0);
- let (e,o)=observe(&tx,m,goal,b).await?;
- tx.execute("insert into outcomes(workspace_id,created_by_user_id,goal_id,problem_id,diagnosis_id,design_id,evidence_id,observation_id,expected_result,actual_result,comparison)
-        select workspace_id,$2,goal_id,problem_id,diagnosis_id,id,$4,$5,expected_result,$6,$7
+ let (e,o)=observe(tx,m,goal,b).await?;
+ tx.execute("insert into outcomes(workspace_id,created_by_user_id,goal_id,problem_id,diagnosis_id,design_id,evidence_id,observation_id,expected_result,actual_result,comparison,id)
+        select workspace_id,$2,goal_id,problem_id,diagnosis_id,id,$4,$5,expected_result,$6,$7,$8
         from designs
         where workspace_id=$1
-        and id=$3",&[&w,&u,&id,&e,&o,&b,&x()?]).await?}
- "reflect"=>tx.execute("with r as (insert into reflections(workspace_id,created_by_user_id,goal_id,problem_id,happened,learning,status)
-        select workspace_id,$2,goal_id,problem_id,$4,$5,'completed'
+        and id=$3",&[&w,&u,&id,&e,&o,&b,&x()?,&saved]).await?}
+ "reflect"=>tx.execute("with r as (insert into reflections(workspace_id,created_by_user_id,goal_id,problem_id,happened,learning,status,id,expected,surprise)
+        select workspace_id,$2,goal_id,problem_id,coalesce(nullif($4,''),actual_result),$5,'completed',$6,expected_result,nullif($7,'')
         from outcomes
         where workspace_id=$1
         and id=$3
         returning *)
         insert into outcome_reflections(workspace_id,reflection_id,outcome_id,goal_id,problem_id)
         select workspace_id,id,$3,goal_id,problem_id
-        from r",&[&w,&u,&id,&b,&x()?]).await?,
+        from r",&[&w,&u,&id,&b,&x()?,&saved,&f.reason]).await?,
  "pattern"=>{
  let p:Uuid=tx.query_one("insert into learning_patterns(workspace_id,created_by_user_id,kind,statement,implication,acceptance_state)
         values($1,$2,'recurring_pattern',$3,$4,'accepted')
         returning id",&[&w,&u,&b,&x()?]).await?.get(0);
- for (pos,r) in [id,f.second.ok_or(BAD)?].into_iter().enumerate(){one(tx.execute("insert into learning_pattern_cases(workspace_id,pattern_id,reflection_id,goal_id,problem_id,position)
-        select workspace_id,$2,id,goal_id,problem_id,$4
-        from reflections
-        where workspace_id=$1
-        and id=$3
-        and status='completed'",&[&w,&p,&r,&(pos as i32)]).await?)?;}1}
+ saved=p;
+ learning::attach(tx,w,p,&[id,f.second.ok_or(BAD)?]).await?;1}
  "apply"=>{
+ saved=id;
  let principle=f.second.ok_or(BAD)?;
  check(b,1500)?;
- tx.query_opt("select 1
-        from learning_patterns
-        where workspace_id=$1
-        and id=$2
-        and lifecycle_state='active'
-        for update",&[&w,&id]).await?.ok_or(STALE)?;
- let prev=tx.query_opt("select trigger,rule,rationale,lifecycle_state
-        from principles
-        where workspace_id=$1
-        and id=$2
-        and xmin::text=$3
-        and acceptance_state in ('accepted','revised')
-        and lifecycle_state<>'retired'
-        for update",&[&w,&principle,&f.signal]).await?.ok_or(STALE)?;
- let trigger=prev.get::<_,&str>(0);
- let rule=prev.get::<_,&str>(1);
- let rationale=prev.get::<_,Option<&str>>(2);
- let revised=if trigger==rule{b}else{trigger};
- tx.execute("insert into principle_learning_revisions(workspace_id,principle_id,pattern_id,created_by_user_id,previous_trigger,previous_rule,previous_rationale,revised_trigger,revised_rule,revised_rationale)
-        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$7)",&[&w,&principle,&id,&u,&trigger,&rule,&rationale,&revised,&b]).await?;
- tx.execute("insert into principle_versions(workspace_id,principle_id,previous_trigger,previous_rule,previous_rationale,previous_state,revised_trigger,revised_rule,revised_rationale,revised_state,reason)
-        values($1,$2,$3,$4,$5,$6,$7,$8,$5,'testing',$9)",&[&w,&principle,&trigger,&rule,&rationale,&prev.get::<_,&str>(3),&revised,&b,&x()?]).await?;
- one(tx.execute("update principles
-        set trigger=$3,rule=$4,acceptance_state='revised',lifecycle_state='testing',updated_at=now()
-        where workspace_id=$1
-        and id=$2",&[&w,&principle,&revised,&b]).await?)?;
- tx.execute("update learning_patterns
-        set lifecycle_state='applied',applied_at=now(),updated_at=now()
-        where workspace_id=$1
-        and id=$2",&[&w,&id]).await?
- }
- "evaluate"=>tx.execute("update learning_patterns
+ learning::apply(tx,m,learning::Revision{pattern_id:id,principle_id:principle,trigger:None,rule:b.into(),rationale:None},Some(&f.signal),x()?).await?;
+ 1}
+ "evaluate"=>{saved=id;tx.execute("update learning_patterns
         set lifecycle_state=$3,updated_at=now()
         where workspace_id=$1
         and id=$2
-        and lifecycle_state<>'applied'",&[&w,&id,&b]).await?,
+        and lifecycle_state<>'applied'",&[&w,&id,&b]).await?},
  _=>return Err(BAD)};
     one(n)?;
-    tx.commit().await?;
-    Ok(Redirect::to(
-        if matches!(f.op.as_str(), "pattern" | "apply" | "evaluate") {
-            "/learning"
-        } else {
-            "/me"
-        },
-    ))
+    Ok(saved)
 }

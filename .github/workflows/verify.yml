@@ -65,11 +65,39 @@ jobs:
           test "$(psql "$DATABASE_URL" -Atc 'select max(length(situation)) from practice_cases')" = 32000
           cargo build --locked --release
           target/release/principles schema-check
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE web LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+          GRANT USAGE ON SCHEMA public TO web;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO web;
+          REVOKE INSERT, UPDATE, DELETE ON schema_migrations FROM web;
+          SQL
+          export DATABASE_URL=postgres://web@127.0.0.1:5432/recovery
+          test "$(psql "$DATABASE_URL" -Atc "select has_schema_privilege(current_user,'public','CREATE') or has_table_privilege(current_user,'schema_migrations','UPDATE')")" = f
+          export APP_ORIGIN=https://principles.invalid AUTH_SIGNUP_MODE=open AUTH_EMAIL_VERIFICATION_MODE=optional AUTH_ATTEMPTS_PER_15_MINUTES=120
+          export PMAIL_SSO_SECRET=$(openssl rand -hex 32)
           target/release/principles &
           pid=$!
           trap 'kill "$pid"' EXIT
-          curl -fsS --retry 5 --retry-connrefused "$APP_ORIGIN/api/health" | jq -e --arg sha "$BUILD_SHA" '.version==$sha and .status=="ok"'
-          sha256sum target/release/principles > target/release/SHA256SUMS
+          local_url=http://127.0.0.1:3848
+          curl -fsS --retry 5 --retry-connrefused "$local_url/api/health" | jq -e --arg sha "$BUILD_SHA" '.version==$sha and .status=="ok"'
+          curl -fsS -D /tmp/sso -o /dev/null "$local_url/api/auth/pmail/start"
+          grep -qi '^location: https://mail.principles.me/principles/authorize?' /tmp/sso
+          grep -qi '^set-cookie: __Host-principles-pmail=.*HttpOnly.*Secure' /tmp/sso
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$local_url/api/auth/pmail/callback?state=invalid&code=invalid")" = 403
+          python - <<'PY'
+          import json, secrets, urllib.error, urllib.request
+          payload = json.dumps(dict(email='signup@principles.invalid', password=secrets.token_urlsafe(32))).encode()
+          for route, status in [('signup', 503), ('signin', 403)]:
+              req = urllib.request.Request('http://127.0.0.1:3848/api/auth/'+route, data=payload,
+                    headers={'Origin':'https://principles.invalid','Content-Type':'application/json'})
+              try:
+                  urllib.request.urlopen(req, timeout=10)
+                  raise RuntimeError('unverified account gained access')
+              except urllib.error.HTTPError as e:
+                  assert e.code == status and 'Set-Cookie' not in e.headers
+          PY
+          cd target/release
+          sha256sum principles > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: principles-linux-${{ github.sha }}
