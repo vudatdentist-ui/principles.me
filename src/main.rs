@@ -9,8 +9,8 @@ mod views;
 mod workspace;
 
 use axum::{
-    Form, Router,
-    extract::{DefaultBodyLimit, Query, Request, State},
+    Form, Json, Router,
+    extract::{DefaultBodyLimit, FromRequest, Query, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Redirect, Response},
@@ -153,7 +153,50 @@ fn one(n: u64) -> Result<()> {
     if n == 1 { Ok(()) } else { Err(STALE) }
 }
 
+enum Payload<F, J = F> {
+    Form(F),
+    Json(J),
+}
+
+fn is_json(req: &Request) -> bool {
+    req.headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(';')
+                .next()
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("application/json"))
+        })
+}
+impl<F, J> FromRequest<App> for Payload<F, J>
+where
+    F: serde::de::DeserializeOwned + Send,
+    J: serde::de::DeserializeOwned + Send,
+{
+    type Rejection = Failure;
+    async fn from_request(req: Request, state: &App) -> Result<Self> {
+        if is_json(&req) {
+            Ok(Self::Json(
+                Json::<J>::from_request(req, state)
+                    .await
+                    .map_err(|_| BAD)?
+                    .0,
+            ))
+        } else {
+            Ok(Self::Form(
+                Form::<F>::from_request(req, state)
+                    .await
+                    .map_err(|_| BAD)?
+                    .0,
+            ))
+        }
+    }
+}
+
 async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
+    let api = is_json(&req)
+        || matches!(req.uri().path(), "/api/me" | "/api/library")
+        || (req.method() == Method::GET && req.uri().path() == "/api/practice");
     let mut res = if req.method() == Method::POST
         && req.headers().get("origin").and_then(|x| x.to_str().ok()) != Some(app.origin.as_str())
     {
@@ -162,6 +205,18 @@ async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
         let english = auth::cookie(req.headers(), "lang") == Some("en");
         views::EN.scope(english, next.run(req)).await
     };
+    if api && !res.status().is_success() {
+        let status = if res.status().is_redirection() {
+            StatusCode::UNAUTHORIZED
+        } else {
+            res.status()
+        };
+        res = (
+            status,
+            Json(json!({"error":status.canonical_reason().unwrap_or("Request failed")})),
+        )
+            .into_response();
+    }
     for (key, value) in [
         ("cache-control", "no-store"),
         ("referrer-policy", "same-origin"),
@@ -222,9 +277,15 @@ fn router(app: App) -> Router {
         .route("/", get(auth::home))
         .route("/verify-email", get(auth::home))
         .route("/reset-password", get(auth::home))
+        .route("/api/me", get(auth::me))
         .route("/api/auth/{action}", post(auth::submit))
+        .route("/api/auth/password/{action}", post(auth::submit))
+        .route("/api/auth/verify/resend", post(auth::submit))
+        .route("/api/library", get(library::books).post(library::search))
         .route("/api/auth/pmail/start", get(auth::start))
         .route("/api/auth/pmail/callback", get(auth::callback))
+        .route("/api/account/export", post(auth::account_api))
+        .route("/api/account/delete", post(auth::account_api))
         .route("/account", get(auth::account).post(auth::manage))
         .route("/knowledge", get(library::home))
         .route("/ask", get(library::home))
@@ -243,7 +304,10 @@ fn router(app: App) -> Router {
         .route("/principles", get(workspace::principles))
         .route("/practice", get(workspace::practice))
         .route("/api/workbench", post(workspace::write))
-        .route("/api/practice", post(workspace::rehearse))
+        .route(
+            "/api/practice",
+            get(workspace::cases).post(workspace::rehearse),
+        )
         .route("/me", get(evolution::goals).post(evolution::change))
         .route(
             "/learning",

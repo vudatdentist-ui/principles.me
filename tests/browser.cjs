@@ -29,10 +29,25 @@ const stub=http.createServer(async(req,res)=>{
  assert.equal(request.input[0].role,'user');
  assert.equal(typeof request.input[0].content,'string');
  assert(!body.includes('riêng tư A'));
+ if(request.stream){
+   res.setHeader('Content-Type','text/event-stream');
+   const frame=Buffer.from('data: '+JSON.stringify({type:'response.output_text.delta',delta:'học 📚'})+'\r\n\r\n');
+   const split=frame.indexOf('📚')+1;
+   res.write(frame.subarray(0,split));
+   res.write(frame.subarray(split));
+   if(request.input[0].content.includes('dừng'))return res.end();
+   return res.end('data: {"type":"response.completed","response":{"status":"completed"}}\n\n');
+ }
+ if(request.instructions.startsWith('Evidence synthesis')||request.instructions.startsWith('Review the last user')){
+   const data=request.instructions.startsWith('Evidence')?{summary:'Kết quả',limits:'',points:[{title:'Học',text:'Thực hành',sources:['R1']}]}:{strength:'good',adjustment:'shorter',example:'hello'};
+   return res.end(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(data)}]}]}));
+ }
  const text=request.instructions.startsWith('Trả lời')?longAnswer:'Bạn có thể nói rõ hơn không?';
  res.end(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]}));
  }else if(req.url==='/api/v1/workspace/books/vector-search'){
- assert.deepEqual(JSON.parse(body),{query:'Làm sao học tốt?',topN:8});
+ const search=JSON.parse(body);
+ assert.equal(search.topN,8);
+ assert(['Làm sao học tốt?','dừng'].includes(search.query));
  res.end(JSON.stringify({results:[{metadata:{title:'Sách thử',pageNumber:42},text:'Học qua thực hành.'}]}));
  }else if(req.url==='/api/v1/workspace/books'){
  res.end(JSON.stringify({workspace:[{slug:'books',documents:[{metadata:{title:'Sách thử'}}]}]}));
@@ -155,6 +170,68 @@ async function main(){
  await go('/organization');await shot('organization');
  const response=await post(page,'/account',{action:'export',password},200);
  assert.equal((await response.json()).practice_cases[0].situation,exact);
+ const api=async(p,route,data,status=200)=>{
+    const res=await p.request.post(base+'/api/'+route,{headers:{origin:base},data,maxRedirects:0});
+    assert.equal(res.status(),status,route+' '+(data.action||data.kind||'')+' returned '+res.status());
+    return res.json();
+ };
+ const get=async(p,route,status=200)=>{
+    const res=await p.request.get(base+'/api/'+route,{maxRedirects:0});
+    assert.equal(res.status(),status,route);
+    return res.json();
+ };
+ const client=await browser.newPage();
+ await get(client,'me',401);
+ await api(client,'auth/signin',{email:b.email,password});
+ assert.equal((await get(client,'me')).user.id,b.user);
+ assert.equal((await api(client,'account/export',{password})).email,b.email);
+ await api(client,'account/delete',{password,confirmation:'invalid'},400);
+ assert.deepEqual((await get(client,'library')).books,['Sách thử']);
+ const question='Làm sao học tốt?';
+ const evidence=await api(client,'library',{query:question,locale:'vi',includeExternal:true});
+ assert.equal(evidence.references[0].key,'R1');
+ assert.equal(evidence.externalSearch.web,'skipped');
+ for(const q of [question,'dừng']){
+    const r=await client.request.post(base+'/api/ask',{headers:{origin:base},data:{question:q}});
+    assert.match(r.headers()['content-type'],/ndjson/);
+    const events=(await r.text()).trim().split('\n').map(s=>JSON.parse(s));
+    assert.deepEqual(events.map(e=>e.type),['status','sources','status','token',q===question?'done':'error']);
+    assert.equal(events[3].token,'học 📚');
+ }
+ const j={action:'journal-create',kind:'note',body:exact,lesson:''};
+ const entry=(await api(client,'workbench',j)).id;
+ const ver=(table,id)=>sql('select xmin::text from '+table+" where id='"+id+"'");
+ const update={...j,id:entry,version:ver('journal_entries',entry),action:'journal-update',lesson:'ok'};
+ await api(page,'workbench',update,409);
+ await api(client,'workbench',update);
+ await api(client,'workbench',update,409);
+ const principleId=(await api(client,'workbench',{action:'principle-create',trigger:'When',rule:'Write',rationale:'Why',origin:entry})).id;
+ await api(client,'workbench',{action:'principle-revise',id:principleId,trigger:'If',rule:'Read',rationale:'Think',state:'trusted',reason:'Better',version:ver('principles',principleId)});
+ await api(client,'workbench',{action:'principle-edit',id:principleId,title:'Test',version:ver('principles',principleId)});
+ const decision=(await api(client,'workbench',{action:'decision-create',principleId,situation:'X',expected:'Y'})).id;
+ assert.equal(sql("select principle_trigger||principle_rule from decision_entries where id='"+decision+"'"),'IfTest');
+ await api(client,'workbench',{action:'decision-review',id:decision,outcome:'Done',adherence:'followed'});
+ await api(client,'workbench',{action:'journal-delete',id:entry,version:ver('journal_entries',entry)});
+ const caseId=randomUUID(),scenario={kind:'note',situation:exact,id:caseId};
+ const saved=await api(client,'practice',scenario);
+ assert.deepEqual(saved,await api(client,'practice',scenario));
+ await api(client,'practice',{...scenario,situation:'changed'},409);
+ await get(page,'practice?case='+caseId,404);
+ assert.equal((await get(client,'practice')).cases[0].situation,exact);
+ const opening={kind:'turn',caseId,id:randomUUID(),parentId:null,reply:null,locale:'en'};
+ const turn=await api(client,'practice',opening);
+ assert.deepEqual(await api(client,'practice',opening),turn);
+ const next={...opening,id:randomUUID(),parentId:opening.id,reply:'Hi'};
+ await api(client,'practice',next);
+ assert.equal((await get(client,'practice?case='+caseId)).turns.length,2);
+ assert.equal((await api(client,'practice',{kind:'feedback',caseId,turnId:next.id,locale:'en'})).feedback.example,'hello');
+ const handle=sql("select handle from organization_profiles where workspace_id='"+org+"'");
+ const session=await api(page,'team-practice',{kind:'create',partner:b.email,scenario:'Meeting',handle},201);
+ await api(outsider,'team-practice',{kind:'reply',id:session.id,revision:0,text:'bad'},403);
+ for(const [revision,p] of [page,client,page,page,client].entries())await api(p,'team-practice',revision===2?{kind:'switch',id:session.id,revision}:{kind:'reply',id:session.id,revision,text:'yes'});
+ await api(client,'auth/signout',{});
+ await get(client,'me',401);
+ console.log('PASS JSON auth, export, library, stream success/interruption, workbench, practice replay and team turns');
  const verify=randomUUID();
  sql("insert into email_verification_tokens(user_id,token_hash,expires_at) values('"+c.user+"','"+digest(verify)+"',now()+interval '1 hour')");
  await outsider.goto(base+'/verify-email?token='+verify);

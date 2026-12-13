@@ -253,9 +253,67 @@ pub struct Play {
     body: String,
 }
 
-pub async fn play(State(a): State<App>, h: HeaderMap, Form(f): Form<Play>) -> Result<Redirect> {
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Command {
+    Create {
+        handle: String,
+        partner: String,
+        scenario: String,
+    },
+    Switch {
+        id: Uuid,
+        revision: i16,
+    },
+    Reply {
+        id: Uuid,
+        revision: i16,
+        text: String,
+    },
+}
+pub async fn play(
+    State(a): State<App>,
+    h: HeaderMap,
+    input: Payload<Play, Command>,
+) -> Result<Response> {
     let u = auth::require(&a, &h).await?.user;
     let c = a.db().await?;
+    let api = matches!(input, Payload::Json(_));
+    let f = match input {
+        Payload::Form(f) => f,
+        Payload::Json(Command::Create {
+            handle,
+            partner,
+            scenario,
+        }) => {
+            let row=c.query_opt("select o.workspace_id,p.id from organization_profiles o join workspace_memberships me on me.workspace_id=o.workspace_id and me.user_id=$1 join workspace_memberships other on other.workspace_id=o.workspace_id join users p on p.id=other.user_id where o.handle=$2 and p.email_normalized=$3 and p.status='active'",&[&u,&handle,&partner.trim().to_lowercase()]).await?.ok_or(DENIED)?;
+            Play {
+                org: row.get(0),
+                partner: Some(row.get(1)),
+                body: scenario,
+                id: None,
+                rev: None,
+            }
+        }
+        Payload::Json(cmd) => {
+            let (id, rev, body) = match cmd {
+                Command::Reply { id, revision, text } if matches!(revision, 0 | 1 | 3 | 4) => {
+                    (id, revision, text)
+                }
+                Command::Switch { id, revision: 2 } => (id, 2, String::new()),
+                _ => return Err(BAD),
+            };
+            let org=c.query_opt("select workspace_id from team_practice_sessions where id=$1 and $2 in (initiator,partner)",&[&id,&u]).await?.ok_or(DENIED)?.get(0);
+            Play {
+                org,
+                id: Some(id),
+                rev: Some(rev),
+                partner: None,
+                body,
+            }
+        }
+    };
+    let saved = f.id.unwrap_or_else(Uuid::new_v4);
     if let Some(id) = f.id {
         let rev = f.rev.ok_or(BAD)?;
         if rev != 2 {
@@ -272,11 +330,28 @@ pub async fn play(State(a): State<App>, h: HeaderMap, Form(f): Form<Play>) -> Re
     } else {
         one(c
             .execute(
-                "insert into team_practice_sessions(workspace_id,initiator,partner,scenario)
-        values($1,$2,$3,$4)",
-                &[&f.org, &u, &f.partner.ok_or(BAD)?, &check(&f.body, 1200)?],
+                "insert into team_practice_sessions(workspace_id,initiator,partner,scenario,id)
+        values($1,$2,$3,$4,$5)",
+                &[
+                    &f.org,
+                    &u,
+                    &f.partner.ok_or(BAD)?,
+                    &check(&f.body, 1200)?,
+                    &saved,
+                ],
             )
             .await?)?;
     }
-    Ok(Redirect::to("/organization#practice"))
+    if api {
+        return Ok((
+            if f.id.is_none() {
+                StatusCode::CREATED
+            } else {
+                StatusCode::OK
+            },
+            Json(json!({"id":saved})),
+        )
+            .into_response());
+    }
+    Ok(Redirect::to("/organization#practice").into_response())
 }

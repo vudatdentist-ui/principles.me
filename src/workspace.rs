@@ -172,7 +172,237 @@ pub struct Edit {
     lesson: String,
 }
 
-pub async fn write(State(a): State<App>, h: HeaderMap, Form(f): Form<Edit>) -> Result<Redirect> {
+#[derive(Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Mutation {
+    JournalCreate {
+        kind: String,
+        body: String,
+        lesson: String,
+    },
+    JournalUpdate {
+        id: Uuid,
+        version: String,
+        kind: String,
+        body: String,
+        lesson: String,
+    },
+    JournalDelete {
+        id: Uuid,
+        version: String,
+    },
+    PrincipleAdd {
+        title: String,
+        #[serde(default)]
+        description: String,
+        origin: Option<Uuid>,
+    },
+    PrincipleCreate {
+        trigger: String,
+        rule: String,
+        rationale: String,
+        origin: Option<Uuid>,
+    },
+    PrincipleEdit {
+        id: Uuid,
+        version: String,
+        title: String,
+        #[serde(default)]
+        description: String,
+    },
+    PrincipleRevise {
+        id: Uuid,
+        version: String,
+        trigger: String,
+        rule: String,
+        rationale: String,
+        reason: String,
+        state: String,
+    },
+    DecisionCreate {
+        principle_id: Uuid,
+        situation: String,
+        expected: String,
+    },
+    DecisionReview {
+        id: Uuid,
+        outcome: String,
+        adherence: String,
+    },
+}
+
+impl Mutation {
+    fn edit(self) -> Result<(Edit, Option<String>, bool)> {
+        use Mutation::*;
+        let mut trigger = None;
+        let mut simple = false;
+        let base = Edit {
+            action: Action::Note,
+            id: None,
+            origin: None,
+            kind: String::new(),
+            version: String::new(),
+            title: String::new(),
+            body: String::new(),
+            extra: String::new(),
+            lesson: String::new(),
+        };
+        let edit = match self {
+            JournalCreate { kind, body, lesson } => Edit {
+                kind,
+                body,
+                lesson,
+                ..base
+            },
+            JournalUpdate {
+                id,
+                version,
+                kind,
+                body,
+                lesson,
+            } => Edit {
+                action: Action::Edit,
+                id: Some(id),
+                version,
+                kind,
+                body,
+                lesson,
+                ..base
+            },
+            JournalDelete { id, version } => Edit {
+                action: Action::Remove,
+                id: Some(id),
+                version,
+                ..base
+            },
+            PrincipleAdd {
+                title,
+                description,
+                origin,
+            } => Edit {
+                action: Action::Principle,
+                title,
+                body: description,
+                origin,
+                ..base
+            },
+            PrincipleCreate {
+                trigger: t,
+                rule,
+                rationale,
+                origin,
+            } => {
+                check(&t, 500)?;
+                trigger = Some(t);
+                Edit {
+                    action: Action::Principle,
+                    title: rule,
+                    body: rationale,
+                    origin,
+                    ..base
+                }
+            }
+            PrincipleEdit {
+                id,
+                version,
+                title,
+                description,
+            } => {
+                simple = true;
+                Edit {
+                    action: Action::Revise,
+                    id: Some(id),
+                    version,
+                    title,
+                    body: description,
+                    ..base
+                }
+            }
+            PrincipleRevise {
+                id,
+                version,
+                trigger: t,
+                rule,
+                rationale,
+                reason,
+                state,
+            } => {
+                check(&t, 500)?;
+                check(&reason, 2000)?;
+                trigger = Some(t);
+                Edit {
+                    action: Action::Revise,
+                    id: Some(id),
+                    version,
+                    title: rule,
+                    body: rationale,
+                    extra: reason,
+                    kind: state,
+                    ..base
+                }
+            }
+            DecisionCreate {
+                principle_id,
+                situation,
+                expected,
+            } => Edit {
+                action: Action::Decide,
+                id: Some(principle_id),
+                body: situation,
+                extra: expected,
+                ..base
+            },
+            DecisionReview {
+                id,
+                outcome,
+                adherence,
+            } => Edit {
+                action: Action::Review,
+                id: Some(id),
+                body: outcome,
+                kind: adherence,
+                ..base
+            },
+        };
+        Ok((edit, trigger, simple))
+    }
+}
+
+pub async fn write(
+    State(a): State<App>,
+    h: HeaderMap,
+    input: Payload<Edit, Mutation>,
+) -> Result<Response> {
+    let api = matches!(input, Payload::Json(_));
+    let (f, trigger, simple) = match input {
+        Payload::Form(f) => (f, None, false),
+        Payload::Json(q) => q.edit()?,
+    };
+    let saved = match f.action {
+        Action::Note | Action::Case | Action::Principle | Action::Decide => Uuid::new_v4(),
+        _ => f.id.ok_or(BAD)?,
+    };
+    match f.action {
+        Action::Note | Action::Edit if !matches!(f.kind.as_str(), "note" | "error") => {
+            return Err(BAD);
+        }
+        Action::Review if !matches!(f.kind.as_str(), "followed" | "partly" | "departed") => {
+            return Err(BAD);
+        }
+        Action::Edit | Action::Remove | Action::Revise
+            if f.version.is_empty()
+                || f.version.len() > 10
+                || !f.version.bytes().all(|c| c.is_ascii_digit()) =>
+        {
+            return Err(BAD);
+        }
+        _ => {}
+    }
     let m = auth::require(&a, &h).await?;
     let w = m.space;
     let mut c = a.db().await?;
@@ -196,10 +426,11 @@ pub async fn write(State(a): State<App>, h: HeaderMap, Form(f): Form<Edit>) -> R
         Action::Principle | Action::Revise if body.chars().count() > 3000 => return Err(BAD),
         Action::Decide | Action::Review if body.chars().count() > 3000 => return Err(BAD),
         Action::Revise
-            if !matches!(
-                f.kind.as_str(),
-                "testing" | "trusted" | "retired" | "challenged"
-            ) =>
+            if !simple
+                && !matches!(
+                    f.kind.as_str(),
+                    "testing" | "trusted" | "retired" | "challenged"
+                ) =>
         {
             return Err(BAD);
         }
@@ -211,9 +442,9 @@ pub async fn write(State(a): State<App>, h: HeaderMap, Form(f): Form<Edit>) -> R
             dest = "/reflection";
             if matches!(f.action, Action::Note) {
                 tx.execute(
-                    "insert into journal_entries(workspace_id,kind,body,lesson)
-        values($1,$2,$3,nullif($4,''))",
-                    &[&w, &f.kind, &body, &f.lesson],
+                    "insert into journal_entries(workspace_id,kind,body,lesson,id)
+        values($1,$2,$3,nullif($4,''),$5)",
+                    &[&w, &f.kind, &body, &f.lesson, &saved],
                 )
                 .await?
             } else {
@@ -238,15 +469,17 @@ pub async fn write(State(a): State<App>, h: HeaderMap, Form(f): Form<Edit>) -> R
         }
         Action::Principle => {
             check(&f.title, 1500)?;
-            tx.execute("insert into principles(workspace_id,created_by_user_id,trigger,rule,rationale,lifecycle_state,acceptance_state,origin_journal_entry_id)
-        values($1,$2,$3,$3,nullif($4,''),'testing','accepted',$5)",&[&w,&m.user,&f.title,&body,&f.origin]).await?
+            tx.execute("insert into principles(workspace_id,created_by_user_id,trigger,rule,rationale,lifecycle_state,acceptance_state,origin_journal_entry_id,id)
+        values($1,$2,$7,$3,nullif($4,''),'testing','accepted',$5,$6)",&[&w,&m.user,&f.title,&body,&f.origin,&saved,&trigger.as_ref().unwrap_or(&f.title)]).await?
         }
         Action::Revise => {
             check(&f.title, 1500)?;
-            check(&f.extra, 3000)?;
+            if !simple {
+                check(&f.extra, 3000)?;
+            }
             let id = id()?;
             tx.execute("with v as (insert into principle_versions(workspace_id,principle_id,previous_trigger,previous_rule,previous_rationale,previous_state,revised_trigger,revised_rule,revised_rationale,revised_state,reason)
-        select workspace_id,id,trigger,rule,rationale,lifecycle_state,case when trigger=rule then $4 else trigger end,$4,nullif($5,''),$6,$7
+        select workspace_id,id,trigger,rule,rationale,lifecycle_state,coalesce($8,case when trigger=rule then $4 else trigger end),$4,nullif($5,''),coalesce(nullif($6,''),lifecycle_state),$7
         from principles
         where workspace_id=$1
         and id=$2
@@ -259,17 +492,17 @@ pub async fn write(State(a): State<App>, h: HeaderMap, Form(f): Form<Edit>) -> R
         set trigger=v.revised_trigger,rule=v.revised_rule,rationale=v.revised_rationale,lifecycle_state=v.revised_state,acceptance_state='revised',updated_at=now()
         from v
         where p.id=v.principle_id
-        and p.workspace_id=v.workspace_id",&[&w,&id,&f.version,&f.title,&body,&f.kind,&f.extra]).await?
+        and p.workspace_id=v.workspace_id",&[&w,&id,&f.version,&f.title,&body,&f.kind,&f.extra,&trigger]).await?
         }
         Action::Decide => {
             check(&f.extra, 3000)?;
-            tx.execute("insert into decision_entries(workspace_id,principle_id,principle_trigger,principle_rule,situation,expected)
-        select workspace_id,id,trigger,rule,$3,$4
+            tx.execute("insert into decision_entries(workspace_id,principle_id,principle_trigger,principle_rule,situation,expected,id)
+        select workspace_id,id,trigger,rule,$3,$4,$5
         from principles
         where workspace_id=$1
         and id=$2
         and acceptance_state in ('accepted','revised')
-        and lifecycle_state<>'retired'",&[&w,&id()?,&body,&f.extra]).await?
+        and lifecycle_state<>'retired'",&[&w,&id()?,&body,&f.extra,&saved]).await?
         }
         Action::Review => {
             tx.execute(
@@ -286,15 +519,19 @@ pub async fn write(State(a): State<App>, h: HeaderMap, Form(f): Form<Edit>) -> R
             dest = "/practice";
             tx.execute(
                 "insert into practice_cases(id,workspace_id,situation,goal)
-        values(gen_random_uuid(),$1,$2,nullif($3,''))",
-                &[&w, &body, &f.extra],
+        values($4,$1,$2,nullif($3,''))",
+                &[&w, &body, &f.extra, &saved],
             )
             .await?
         }
     };
     one(n)?;
     tx.commit().await?;
-    Ok(Redirect::to(dest))
+    Ok(if api {
+        Json(json!({"id":saved})).into_response()
+    } else {
+        Redirect::to(dest).into_response()
+    })
 }
 
 pub async fn practice(
@@ -371,8 +608,134 @@ pub struct Turn {
     reply: Option<String>,
 }
 
-pub async fn rehearse(State(a): State<App>, h: HeaderMap, Form(f): Form<Turn>) -> Result<Response> {
+#[derive(Deserialize)]
+pub struct CaseQuery {
+    case: Option<Uuid>,
+}
+pub async fn cases(
+    State(a): State<App>,
+    h: HeaderMap,
+    Query(f): Query<CaseQuery>,
+) -> Result<Json<Value>> {
     let m = auth::require(&a, &h).await?;
+    let c = a.db().await?;
+    if let Some(id) = f.case {
+        let turns=c.query_opt(r#"select coalesce((select json_agg(json_build_object('id',id,'parentId',parent_id,'reply',reply,'counterpart',counterpart) order by created_at,id) from practice_turns where workspace_id=$1 and case_id=$2),'[]') from practice_cases where workspace_id=$1 and id=$2"#,&[&m.space,&id]).await?.ok_or(MISSING)?.get::<_,Value>(0);
+        return Ok(Json(json!({"turns":turns})));
+    }
+    let cases=c.query_one(r#"select coalesce(json_agg(json_build_object('id',id,'situation',situation,'goal',goal,'updatedAt',updated_at) order by updated_at desc,id),'[]') from practice_cases where workspace_id=$1"#,&[&m.space]).await?.get::<_,Value>(0);
+    Ok(Json(json!({"cases":cases})))
+}
+const MISSING: Failure = Failure(StatusCode::NOT_FOUND, "Không tìm thấy tình huống.");
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    En,
+    Vi,
+}
+#[derive(Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Rehearsal {
+    Note {
+        id: Uuid,
+        situation: String,
+        goal: Option<String>,
+    },
+    Turn {
+        id: Uuid,
+        case_id: Uuid,
+        parent_id: Option<Uuid>,
+        reply: Option<String>,
+        locale: Language,
+    },
+    Feedback {
+        case_id: Uuid,
+        turn_id: Uuid,
+        locale: Language,
+    },
+}
+
+struct Pending(Uuid);
+static PENDING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<Uuid>>> =
+    std::sync::LazyLock::new(Default::default);
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if let Ok(mut set) = PENDING.lock() {
+            set.remove(&self.0);
+        }
+    }
+}
+
+pub async fn rehearse(
+    State(a): State<App>,
+    h: HeaderMap,
+    input: Payload<Turn, Rehearsal>,
+) -> Result<Response> {
+    let m = auth::require(&a, &h).await?;
+    quota(&a, &m.space.to_string(), "practice.write", 3600, 120).await?;
+    let (f, key, lang) = match input {
+        Payload::Form(f) => (f, Uuid::new_v4(), None),
+        Payload::Json(Rehearsal::Turn {
+            id,
+            case_id,
+            parent_id,
+            reply,
+            locale,
+        }) => (
+            Turn {
+                id: case_id,
+                parent: parent_id,
+                reply,
+                coach: None,
+            },
+            id,
+            Some(locale),
+        ),
+        Payload::Json(Rehearsal::Feedback {
+            case_id,
+            turn_id,
+            locale,
+        }) => (
+            Turn {
+                id: case_id,
+                parent: None,
+                reply: None,
+                coach: Some(turn_id),
+            },
+            Uuid::new_v4(),
+            Some(locale),
+        ),
+        Payload::Json(Rehearsal::Note {
+            id,
+            situation,
+            goal,
+        }) => {
+            check(&situation, MAX)?;
+            let goal = goal.unwrap_or_default();
+            if goal.chars().count() > 500 {
+                return Err(BAD);
+            }
+            let c = a.db().await?;
+            c.execute("insert into practice_cases(id,workspace_id,situation,goal) values($1,$2,$3,nullif($4,'')) on conflict(id) do nothing",&[&id,&m.space,&situation,&goal]).await?;
+            let note=c.query_opt("select json_build_object('id',id,'situation',situation,'goal',goal,'updatedAt',updated_at) from practice_cases where id=$1 and workspace_id=$2 and situation=$3 and coalesce(goal,'')=$4",&[&id,&m.space,&situation,&goal]).await?.ok_or(STALE)?.get::<_,Value>(0);
+            return Ok(Json(json!({"note":note})).into_response());
+        }
+    };
+    if let Some(locale) = lang {
+        views::EN
+            .scope(matches!(locale, Language::En), simulate(a, m, f, key, true))
+            .await
+    } else {
+        simulate(a, m, f, key, false).await
+    }
+}
+
+async fn simulate(a: App, m: Member, f: Turn, key: Uuid, api: bool) -> Result<Response> {
     let c = a.db().await?;
     let r = c
         .query_opt(
@@ -380,7 +743,16 @@ pub async fn rehearse(State(a): State<App>, h: HeaderMap, Form(f): Form<Turn>) -
             &[&m.space, &f.id],
         )
         .await?
-        .ok_or(STALE)?;
+        .ok_or(if api { MISSING } else { STALE })?;
+    // One outstanding model request per case in the single web process.
+    if !PENDING.lock().map_err(|_| OFFLINE)?.insert(f.id) {
+        return Err(STALE);
+    }
+    let _pending = Pending(f.id);
+    if f.coach.is_none() && let Some(t)=c.query_opt("select id,parent_id,reply,counterpart from practice_turns where workspace_id=$1 and case_id=$2 and (id=$3 or ($4::uuid is null and parent_id is null))",&[&m.space,&f.id,&key,&f.parent]).await?{
+        if t.get::<_,Option<Uuid>>(1)!=f.parent || t.get::<_,Option<String>>(2)!=f.reply{return Err(STALE)}
+        return Ok(if api{Json(json!({"turn":{"id":t.get::<_,Uuid>(0),"parentId":f.parent,"reply":f.reply,"counterpart":t.get::<_,String>(3)}})).into_response()}else{Redirect::to("/practice").into_response()})
+    }
     let chain = c
         .query(
             "with recursive chain as (select *,1 as depth
@@ -415,6 +787,16 @@ pub async fn rehearse(State(a): State<App>, h: HeaderMap, Form(f): Form<Turn>) -
         let parent = last.get::<_, Option<Uuid>>(0).ok_or(BAD)?;
         let reply = text(last, "reply");
         drop(c);
+        if api {
+            let result=library::model(&a,m,"Review the last user reply. Respond only with a JSON object with non-empty string fields strength, adjustment and example. Use the requested language.",json!({"language":say("Vietnamese","English"),"situation":situation,"goal":goal,"dialogue":dialogue})).await?;
+            let v: Value = serde_json::from_str(&result).map_err(|_| OFFLINE)?;
+            let mut feedback = json!({});
+            for field in ["strength", "adjustment", "example"] {
+                feedback[field] =
+                    json!(check(v[field].as_str().ok_or(OFFLINE)?, 3000).map_err(|_| OFFLINE)?);
+            }
+            return Ok(Json(json!({"feedback":feedback})).into_response());
+        }
         let advice=library::model(&a,m,say("Góp ý câu trả lời cuối của người tập dựa trên dữ kiện, nêu điều chưa chắc chắn và đề xuất cách nói khác. Trả lời bằng tiếng Việt.","Review the last reply based on the facts. Note uncertainty and suggest alternative wording in English."),json!([situation,goal,dialogue])).await?;
         return Ok(page("/practice",say("Góp ý","Feedback"),html!{p{(&advice)}form method="post" action="/api/practice"{(hidden("id",f.id))(hidden("parent",parent))(area("reply",say("Thử lại","Retry"),reply,2000))(button(say("Thử trả lời","Try a reply")))}(reflect(&format!("{reply}\n\n{advice}")))}).into_response());
     }
@@ -431,8 +813,8 @@ pub async fn rehearse(State(a): State<App>, h: HeaderMap, Form(f): Form<Turn>) -
     let tx = c.transaction().await?;
     tx.execute(
         "insert into practice_turns(id,workspace_id,case_id,parent_id,reply,counterpart)
-        values(gen_random_uuid(),$1,$2,$3,$4,$5)",
-        &[&m.space, &f.id, &f.parent, &f.reply, &result],
+        values($6,$1,$2,$3,$4,$5)",
+        &[&m.space, &f.id, &f.parent, &f.reply, &result, &key],
     )
     .await?;
     tx.execute(
@@ -441,5 +823,11 @@ pub async fn rehearse(State(a): State<App>, h: HeaderMap, Form(f): Form<Turn>) -
     )
     .await?;
     tx.commit().await?;
+    if api {
+        return Ok(Json(
+            json!({"turn":{"id":key,"parentId":f.parent,"reply":f.reply,"counterpart":result}}),
+        )
+        .into_response());
+    }
     Ok(Redirect::to("/practice").into_response())
 }

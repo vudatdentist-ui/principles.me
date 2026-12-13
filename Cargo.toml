@@ -11,6 +11,7 @@ unsafe_code = "forbid"
 axum = { version = "0.8", features = ["form"] }
 base64 = "0.22"
 deadpool-postgres = "0.14"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 maud = "0.27"
 scrypt = "0.11"

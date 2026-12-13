@@ -1,5 +1,5 @@
 use super::*;
-use axum::extract::Path;
+
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -173,6 +173,19 @@ async fn create(
     Ok(id)
 }
 
+fn optional(a: &App) -> bool {
+    a.origin.starts_with("http://127.0.0.1:")
+        && env::var("AUTH_EMAIL_VERIFICATION_MODE").as_deref() == Ok("optional")
+}
+
+pub async fn me(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    let m = require(&a, &h).await?;
+    let r=a.db().await?.query_one("select u.email,w.name from users u join workspace_memberships wm on wm.user_id=u.id join workspaces w on wm.workspace_id=w.id where u.id=$1 and w.id=$2",&[&m.user,&m.space]).await?;
+    Ok(Json(
+        json!({"user":{"id":m.user,"email":r.get::<_,String>(0)},"workspace":{"id":m.space,"name":r.get::<_,String>(1),"kind":"personal"}}),
+    ))
+}
+
 fn open() -> bool {
     matches!(
         env::var("AUTH_SIGNUP_MODE").as_deref(),
@@ -276,7 +289,26 @@ async fn send(a: &App, email: &str, reset: bool) -> Result<Response> {
         .is_some()
     {
         let link = format!("{}/?mode={mode}&token={raw}", a.origin);
-        a.http.post("https://api.brevo.com/v3/smtp/email").header("api-key",setting("BREVO_API_KEY")?).json(&json!({"sender":{"email":setting("BREVO_SENDER_EMAIL")?,"name":"Principles"},"to":[{"email":email}],"subject":title,"textContent":format!("{title}\n{link}\nLiên kết có hiệu lực 30 phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này.")})).send().await?.error_for_status()?;
+        let (subject, body) = if a.origin.starts_with("http://127.0.0.1:") {
+            (
+                format!("[TEST] {title}"),
+                format!(
+                    "Thư thử nghiệm của Principles. Bạn không cần mở liên kết này. Mã chỉ dùng cho tài khoản thử nghiệm và không có hiệu lực trên principles.me.\n{link}"
+                ),
+            )
+        } else {
+            (
+                title.to_owned(),
+                format!(
+                    "{title}\n{link}\n{}",
+                    say(
+                        "Liên kết có hiệu lực 30 phút. Nếu bạn không yêu cầu, hãy bỏ qua thư này.",
+                        "The link expires in 30 minutes. Ignore this message if you did not request it."
+                    )
+                ),
+            )
+        };
+        a.http.post("https://api.brevo.com/v3/smtp/email").header("api-key",setting("BREVO_API_KEY")?).json(&json!({"sender":{"email":setting("BREVO_SENDER_EMAIL")?,"name":"Principles"},"to":[{"email":email}],"subject":subject,"textContent":body})).send().await?.error_for_status()?;
     }
     Ok(views::notice(say(
         "Nếu tài khoản phù hợp, bạn sẽ nhận được email hướng dẫn.",
@@ -288,9 +320,45 @@ async fn send(a: &App, email: &str, reset: bool) -> Result<Response> {
 pub async fn submit(
     State(a): State<App>,
     h: HeaderMap,
-    Path(action): Path<String>,
-    Form(q): Form<Login>,
+    uri: axum::http::Uri,
+    input: Payload<Login>,
 ) -> Result<Response> {
+    let action = uri
+        .path()
+        .strip_prefix("/api/auth/")
+        .ok_or(BAD)?
+        .to_string();
+    let action = match action.as_str() {
+        "password/forgot" => "forgot".into(),
+        "password/reset" => "reset".into(),
+        "verify/resend" => "resend".into(),
+        _ => action,
+    };
+    let Payload::Json(q) = input else {
+        let Payload::Form(q) = input else {
+            return Err(BAD);
+        };
+        return authenticate(a, h, action, q).await;
+    };
+    let signup = action == "signup";
+    let verification = signup && !optional(&a);
+    let mut response = authenticate(a, h, action, q).await?;
+    let mut result = (
+        if signup {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+        Json(json!({"ok":true,"verificationRequired":verification})),
+    )
+        .into_response();
+    if let Some(cookie) = response.headers_mut().remove("set-cookie") {
+        result.headers_mut().insert("set-cookie", cookie);
+    }
+    Ok(result)
+}
+
+async fn authenticate(a: App, h: HeaderMap, action: String, q: Login) -> Result<Response> {
     if action == "signout" {
         a.db()
             .await?
@@ -391,7 +459,7 @@ pub async fn submit(
             let mut c = a.db().await?;
             let tx = c.transaction().await?;
             let id = create(&tx, &email, &hash, None).await?;
-            if env::var("AUTH_EMAIL_VERIFICATION_MODE").as_deref() == Ok("optional") {
+            if optional(&a) {
                 let r = session(&tx, &a, id, 2592000).await?;
                 tx.commit().await?;
                 return Ok(r);
@@ -425,9 +493,7 @@ pub async fn submit(
             password(q.password, Some(hash.clone())).await?;
             let r = row.ok_or(INVALID)?;
             let id: Uuid = r.get(0);
-            if !r.get::<_, bool>(2)
-                && env::var("AUTH_EMAIL_VERIFICATION_MODE").as_deref() != Ok("optional")
-            {
+            if !r.get::<_, bool>(2) && !optional(&a) {
                 return Err(Failure(
                     StatusCode::FORBIDDEN,
                     say(
@@ -592,6 +658,47 @@ pub struct Manage {
     action: String,
     password: String,
     confirm: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AccountRequest {
+    password: String,
+    confirmation: Option<String>,
+    delete_owned_organizations: Option<bool>,
+}
+
+pub async fn account_api(
+    state: State<App>,
+    h: HeaderMap,
+    uri: axum::http::Uri,
+    Json(q): Json<AccountRequest>,
+) -> Result<Response> {
+    let action = uri.path().strip_prefix("/api/account/").ok_or(BAD)?;
+    if action == "delete" && q.confirmation.as_deref() != Some("DELETE MY ACCOUNT") {
+        return Err(BAD);
+    }
+    if q.delete_owned_organizations == Some(true) {
+        return Err(STALE);
+    }
+    let mut r = manage(
+        state,
+        h,
+        Form(Manage {
+            action: action.into(),
+            password: q.password,
+            confirm: Some("DELETE".into()),
+        }),
+    )
+    .await?;
+    if action == "delete" {
+        let mut ok = Json(json!({"ok":true})).into_response();
+        if let Some(cookie) = r.headers_mut().remove("set-cookie") {
+            ok.headers_mut().insert("set-cookie", cookie);
+        }
+        return Ok(ok);
+    }
+    Ok(r)
 }
 
 pub async fn manage(State(a): State<App>, h: HeaderMap, Form(q): Form<Manage>) -> Result<Response> {
