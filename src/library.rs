@@ -282,6 +282,10 @@ async fn outside(a: &App, topic: &str, science: bool) -> Result<Vec<Value>> {
             .query(&[("q", topic), ("format", "json")])
     };
     let v = read(req.timeout(Duration::from_secs(8))).await?;
+    external_sources(&v)
+}
+
+fn external_sources(v: &Value) -> Result<Vec<Value>> {
     let rows = v
         .pointer("/message/items")
         .or_else(|| v.pointer("/web/results"))
@@ -289,17 +293,22 @@ async fn outside(a: &App, topic: &str, science: bool) -> Result<Vec<Value>> {
         .and_then(Value::as_array)
         .ok_or(OFFLINE)?;
     let mut refs = vec![];
-    for item in rows.iter().take(3) {
+    for item in rows {
         let Some(title) = item["title"].as_str().or_else(|| item["title"][0].as_str()) else {
             continue;
         };
-        let Some(url) = item["URL"]
-            .as_str()
-            .or_else(|| item["url"].as_str())
-            .filter(|s| s.starts_with("https://"))
-        else {
+        let Some(url) = item["URL"].as_str().or_else(|| item["url"].as_str()) else {
             continue;
         };
+        if title.trim().is_empty()
+            || !url
+                .strip_prefix("https://")
+                .is_some_and(|s| !s.starts_with(['/', '\\']))
+            || !reqwest::Url::parse(url)
+                .is_ok_and(|u| u.has_host() && u.username().is_empty() && u.password().is_none())
+        {
+            continue;
+        }
         let excerpt = item["abstract"]
             .as_str()
             .or_else(|| item["description"].as_str())
@@ -309,6 +318,9 @@ async fn outside(a: &App, topic: &str, science: bool) -> Result<Vec<Value>> {
             .take(2000)
             .collect::<String>();
         refs.push(json!({"title":title,"url":url,"text":excerpt}));
+        if refs.len() == 3 {
+            break;
+        }
     }
     Ok(refs)
 }
@@ -626,6 +638,28 @@ mod tests {
             r#"{"summary":"a","points":[{"title":"t","text":"x","sources":["R1"]}],"limits":""}"#;
         assert!(synthesis(answer, &[json!({"key":"R1"})]).is_ok());
         assert!(synthesis(answer, &[json!({"key":"R2"})]).is_err());
+    }
+    #[test]
+    fn external_limit_counts_only_usable_sources() {
+        let data = json!({"results":[
+            {"title":"bad","url":"http:///go/v1/test"},
+            {"title":"bad","url":"https:///go/v1/test"},
+            {"title":"bad","url":"https://user@example.org/"},
+            {"title":" ","url":"https://example.org/"},
+            {"title":"A","url":"https://example.org/1"},
+            {"title":"B","url":"https://example.org/2"},
+            {"title":"C","url":"https://example.org/3"},
+            {"title":"D","url":"https://example.org/4"}
+        ]});
+        let refs = external_sources(&data).unwrap();
+        assert_eq!(
+            refs.iter()
+                .map(|r| r["title"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["A", "B", "C"]
+        );
+        let papers = json!({"message":{"items":[{"title":["Article"],"URL":"https://doi.org/10.1/example"}]}});
+        assert_eq!(external_sources(&papers).unwrap()[0]["title"], "Article");
     }
     #[test]
     fn distinct_titles() {
