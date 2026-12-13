@@ -321,7 +321,7 @@ pub async fn submit(
     State(a): State<App>,
     h: HeaderMap,
     uri: axum::http::Uri,
-    input: Payload<Login>,
+    req: Request,
 ) -> Result<Response> {
     let action = uri
         .path()
@@ -334,11 +334,13 @@ pub async fn submit(
         "verify/resend" => "resend".into(),
         _ => action,
     };
-    let Payload::Json(q) = input else {
-        let Payload::Form(q) = input else {
-            return Err(BAD);
-        };
-        return authenticate(a, h, action, q).await;
+    let q = if action == "signout" && !h.contains_key("content-type") {
+        Login::default()
+    } else {
+        match Payload::<Login>::from_request(req, &a).await? {
+            Payload::Form(q) => return authenticate(a, h, action, q).await,
+            Payload::Json(q) => q,
+        }
     };
     let signup = action == "signup";
     let verification = signup && !optional(&a);

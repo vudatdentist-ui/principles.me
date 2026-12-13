@@ -80,7 +80,7 @@ jobs:
           trap 'kill "$pid"' EXIT
           local_url=http://127.0.0.1:3848
           curl -fsS --retry 5 --retry-connrefused "$local_url/api/health" | jq -e --arg sha "$BUILD_SHA" '.version==$sha and .status=="ok"'
-          curl -fsS -D /tmp/sso -o /dev/null "$local_url/api/auth/pmail/start"
+          curl -fsS -H "Content-Type: application/json" -D /tmp/sso -o /dev/null "$local_url/api/auth/pmail/start"
           grep -qi '^location: https://mail.principles.me/principles/authorize?' /tmp/sso
           grep -qi '^set-cookie: __Host-principles-pmail=.*HttpOnly.*Secure' /tmp/sso
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$local_url/api/auth/pmail/callback?state=invalid&code=invalid")" = 403

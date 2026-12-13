@@ -360,6 +360,11 @@ async function main(){
  for(const [revision,p] of [page,client,page,page,client].entries())await api(p,'team-practice',revision===2?{kind:'switch',id:session.id,revision}:{kind:'reply',id:session.id,revision,text:'yes'});
  await api(client,'auth/signout',{});
  await get(client,'me',401);
+ await api(client,'auth/signin',{email:b.email,password});
+ const noBody=await client.request.post(base+'/api/auth/signout',{headers:{origin:base},maxRedirects:0});
+ assert.equal(noBody.status(),200);
+ assert.equal((await noBody.json()).ok,true);
+ await get(client,'me',401);
  console.log('PASS JSON auth, export, library, stream success/interruption, workbench, practice replay and team turns');
  const verify=randomUUID();
  sql("insert into email_verification_tokens(user_id,token_hash,expires_at) values('"+c.user+"','"+digest(verify)+"',now()+interval '1 hour')");

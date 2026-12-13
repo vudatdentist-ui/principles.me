@@ -196,10 +196,9 @@ where
 }
 
 async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
-    let api = is_json(&req)
-        || (req.method() == Method::GET
-            && req.uri().path().starts_with("/api/")
-            && !req.uri().path().starts_with("/api/auth/pmail/"));
+    let api = req.uri().path().starts_with("/api/")
+        && !req.uri().path().starts_with("/api/auth/pmail/")
+        && (req.method() == Method::GET || is_json(&req));
     let mut res = if !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS)
         && req.headers().get("origin").and_then(|x| x.to_str().ok()) != Some(app.origin.as_str())
     {
