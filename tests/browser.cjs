@@ -272,6 +272,9 @@ async function main(){
  assert.equal((await people('goal-discovery',{},200)).kind,'question');
  const dream={desiredState:'Learning more',whyItMatters:'Retention',successConditions:'Better grade',measures:'Scores',nonNegotiables:'Sleep',acceptedTradeoffs:'Games'};
  assert.equal((await people('goal-discovery',dream,200)).kind,'ready');
+ await people('goal-discovery',{...dream,desiredState:{value:'nested'}},400);
+ await people('goals',{...dream,unknown:'extra'},400);
+ await people('goals',{...dream,desiredState:'x'.repeat(1601)},400);
  const goalId=(await people('goals',dream)).goal.id;
  const progress=()=>get(client,'evolution/state?goalId='+goalId);
  assert.equal((await progress()).stage,'reality');
@@ -287,6 +290,8 @@ async function main(){
  const diagnosisId=(await people('diagnoses',{problemId,...hypothesis})).diagnosis.id;
  assert.equal((await progress()).stage,'design');
  const plan=await people('designs/propose',{diagnosisId},200);
+ await people('designs',{diagnosisId,...plan,actions:[['nested']]},400);
+ await people('designs',{diagnosisId,...plan,actions:Array(6).fill('task')},400);
  const execution=await people('designs',{diagnosisId,...plan});
  assert.equal(execution.actions.length,2);
  assert.equal((await progress()).stage,'do');

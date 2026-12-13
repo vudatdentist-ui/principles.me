@@ -324,11 +324,32 @@ fn required(s: &str, max: usize) -> Result<&str> {
     }
     Ok(s.trim())
 }
-fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T> {
-    serde_json::from_value(v).map_err(|_| BAD)
+// Goal, diagnosis and design are flat records. Bound collections and scalar
+// values before allocating typed fields, including suggestions from the model.
+fn fields(v: &Value) -> Result<&Value> {
+    let object = v.as_object().ok_or(BAD)?;
+    if object.len() > 9 {
+        return Err(BAD);
+    }
+    for (key, value) in object {
+        match key.as_str() {
+            "actions" => {
+                let actions = value.as_array().ok_or(BAD)?;
+                if !(1..=5).contains(&actions.len()) {
+                    return Err(BAD);
+                }
+                for action in actions {
+                    bounded(action.as_str().ok_or(BAD)?, 1600)?;
+                }
+            }
+            "confidence" if value.is_null() || value.is_number() => (),
+            _ => bounded(value.as_str().ok_or(BAD)?, 1600)?,
+        }
+    }
+    Ok(v)
 }
 fn id(v: &Value, key: &str) -> Result<Uuid> {
-    parse(v[key].clone())
+    Uuid::parse_str(v[key].as_str().ok_or(BAD)?).map_err(|_| BAD)
 }
 fn text<'a>(v: &'a Value, key: &str, max: usize) -> Result<&'a str> {
     required(v[key].as_str().ok_or(BAD)?, max)
@@ -395,7 +416,7 @@ async fn write(
     let (w, u) = (m.space, m.user);
     let (name, collection, change) = match op {
         "goals" => {
-            let g: Goal = parse(v)?;
+            let g = Goal::deserialize(fields(&v)?).map_err(|_| BAD)?;
             if g.discovery()?["kind"] != "ready" {
                 return Err(BAD);
             }
@@ -424,7 +445,9 @@ async fn write(
         "problems" => {
             let goal = id(&v, "goalId")?;
             let observation = id(&v, "observationId")?;
-            let suggestion: Option<Uuid> = parse(v["suggestionId"].clone())?;
+            let suggestion = (!v["suggestionId"].is_null())
+                .then(|| id(&v, "suggestionId"))
+                .transpose()?;
             let q = change(
                 "problem",
                 goal,
@@ -448,7 +471,7 @@ async fn write(
         "diagnoses" => {
             let problem = id(&v, "problemId")?;
             v.as_object_mut().ok_or(BAD)?.remove("problemId");
-            let d: Diagnosis = parse(v)?;
+            let d = Diagnosis::deserialize(fields(&v)?).map_err(|_| BAD)?;
             d.validate()?;
             let saved = evolution::commit(
                 tx,
@@ -464,7 +487,7 @@ async fn write(
         "designs" => {
             let diagnosis = id(&v, "diagnosisId")?;
             v.as_object_mut().ok_or(BAD)?.remove("diagnosisId");
-            let d: Design = parse(v)?;
+            let d = Design::deserialize(fields(&v)?).map_err(|_| BAD)?;
             d.validate()?;
             let saved = evolution::commit(
                 tx,
@@ -580,7 +603,14 @@ async fn perform(a: App, h: HeaderMap, op: String, v: Value) -> Result<(StatusCo
         return Err(BAD);
     }
     if op == "goal-discovery" {
-        return Ok((StatusCode::OK, Json(parse::<Goal>(v)?.discovery()?)));
+        return Ok((
+            StatusCode::OK,
+            Json(
+                Goal::deserialize(fields(&v)?)
+                    .map_err(|_| BAD)?
+                    .discovery()?,
+            ),
+        ));
     }
     if let Some(kind) = op.strip_suffix("/propose") {
         return suggest(&a, m, kind, v).await;
@@ -684,9 +714,13 @@ async fn suggest(a: &App, m: Member, kind: &str, v: Value) -> Result<(StatusCode
     match kind {
         "diagnoses" | "designs" => {
             let validated = if kind == "diagnoses" {
-                parse::<Diagnosis>(data.clone()).and_then(|d| d.validate())
+                fields(&data)
+                    .and_then(|v| Diagnosis::deserialize(v).map_err(|_| BAD))
+                    .and_then(|d| d.validate())
             } else {
-                parse::<Design>(data.clone()).and_then(|d| d.validate())
+                fields(&data)
+                    .and_then(|v| Design::deserialize(v).map_err(|_| BAD))
+                    .and_then(|d| d.validate())
             };
             validated.map_err(|_| OFFLINE)?;
             return Ok((StatusCode::OK, Json(data)));
@@ -725,7 +759,9 @@ async fn suggest(a: &App, m: Member, kind: &str, v: Value) -> Result<(StatusCode
             json!({"gap":data["gap"],"statement":data["statement"],"suggestionId":s}),
         )
     } else {
-        let confidence: Option<f64> = parse(data["confidence"].clone()).map_err(|_| OFFLINE)?;
+        let confidence = (!data["confidence"].is_null())
+            .then(|| data["confidence"].as_f64().ok_or(OFFLINE))
+            .transpose()?;
         if confidence.is_some_and(|c| !(0.0..=1.0).contains(&c)) {
             return Err(OFFLINE);
         }
