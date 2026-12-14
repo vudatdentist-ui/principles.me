@@ -219,8 +219,10 @@ async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
         )
             .into_response();
     }
+    res.headers_mut()
+        .entry("cache-control")
+        .or_insert(HeaderValue::from_static("no-store"));
     for (key, value) in [
-        ("cache-control", "no-store"),
         ("referrer-policy", "same-origin"),
         ("x-content-type-options", "nosniff"),
         (
@@ -255,26 +257,26 @@ async fn health(State(app): State<App>) -> Result<axum::Json<Value>> {
     ))
 }
 
+fn asset(mime: &'static str, body: &'static str) -> impl IntoResponse {
+    (
+        [
+            ("content-type", mime),
+            ("cache-control", "public, max-age=31536000, immutable"),
+        ],
+        body,
+    )
+}
+
 fn router(app: App) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .route(
-            "/style.css",
-            get(|| async {
-                (
-                    [("content-type", "text/css; charset=utf-8")],
-                    include_str!("style.css"),
-                )
-            }),
+            &views::STYLE_URL,
+            get(|| async { asset("text/css; charset=utf-8", views::CSS) }),
         )
         .route(
-            "/app.js",
-            get(|| async {
-                (
-                    [("content-type", "text/javascript")],
-                    include_str!("app.js"),
-                )
-            }),
+            &views::SCRIPT_URL,
+            get(|| async { asset("text/javascript; charset=utf-8", views::JS) }),
         )
         .route("/", get(auth::home))
         .route("/verify-email", get(auth::home))

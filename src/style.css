@@ -35,3 +35,10 @@ blockquote{border-left:3px solid #b5805c;padding-left:18px;margin:14px 0;white-s
 @media(max-width:780px){header{padding:18px 18px 0;gap:8px}nav{order:3;width:100%;justify-content:space-between;font-size:clamp(12px,3.4vw,15px);gap:6px}nav a{padding:14px 0}main{padding-inline:18px}h1{margin:0}.login{padding-top:8vh}}
 [hidden]{display:none}
 .lang{position:absolute;top:14px;right:18px;background:transparent;color:var(--green);font-size:.9rem}.lang:hover{color:white}
+header a.pending{color:var(--green);cursor:progress}
+header a.pending::after{content:"";position:fixed;inset:0 auto auto 0;height:3px;width:72%;z-index:4;background:var(--green)}
+@media(prefers-reduced-motion:no-preference){header a.pending::after{animation:progress 1.2s ease-out both}}
+@keyframes progress{from{width:8%}to{width:92%}}
+main:has(.answer-end) .answer-progress{display:none}
+.answer-end{grid-row:3}
+.answer-progress{color:var(--green);font-size:.9rem}

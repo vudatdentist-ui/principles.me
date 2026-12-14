@@ -1,4 +1,14 @@
 use super::*;
+use sha2::{Digest, Sha256};
+use std::sync::LazyLock;
+
+pub const CSS: &str = include_str!("style.css");
+pub const JS: &str = include_str!("app.js");
+pub static STYLE_URL: LazyLock<String> =
+    LazyLock::new(|| format!("/style-{:x}.css", Sha256::digest(CSS)));
+pub static SCRIPT_URL: LazyLock<String> =
+    LazyLock::new(|| format!("/app-{:x}.js", Sha256::digest(JS)));
+
 tokio::task_local! {pub static EN:bool;}
 pub fn say(vi: &'static str, en: &'static str) -> &'static str {
     if EN.try_with(|v| *v).unwrap_or(false) {
@@ -16,7 +26,7 @@ pub fn shell(active: &str, content: Markup) -> Html<String> {
         ("/practice", say("Luyện tập", "Practice")),
     ];
     Html(html!{(maud::DOCTYPE) html lang=(say("vi","en")){
- head{meta charset="utf-8";meta name="viewport" content="width=device-width, initial-scale=1";title{"Principles"} link rel="stylesheet" href="/style.css";script defer src="/app.js"{}}
+ head{meta charset="utf-8";meta name="viewport" content="width=device-width, initial-scale=1";title{"Principles"} link rel="stylesheet" href=(STYLE_URL.as_str());script defer src=(SCRIPT_URL.as_str()){}}
  body{
  @if !active.is_empty(){
  a.skip href="#main"{(say("Đến nội dung","Skip to content"))}
