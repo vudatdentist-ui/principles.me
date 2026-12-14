@@ -1,3 +1,14 @@
+// Keep native history, focus, modified clicks and form navigation.
+document.querySelector('header')?.addEventListener('click', event => {
+  const link = event.target.closest('a[href]');
+  if (!link || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  link.classList.add('pending');
+  setTimeout(() => link.classList.remove('pending'), 4000);
+});
+window.addEventListener('pageshow', () => {
+  document.querySelectorAll('header a.pending').forEach(link => link.classList.remove('pending'));
+});
 for (const form of document.forms) {
   form.addEventListener("submit", event => {
     if (event.submitter?.hasAttribute("name")) return;

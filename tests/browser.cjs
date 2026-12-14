@@ -19,6 +19,8 @@ function seed(){
  return {email,user,space};
 }
 const longAnswer = 'Cách học hiệu quả. '.repeat(500)+'[1] Kết thúc.';
+let finishAnswer;
+const releaseAnswer=new Promise(resolve=>{finishAnswer=resolve});
 const stub=http.createServer(async(req,res)=>{
  let body=''; for await(const chunk of req) body+=chunk;
  res.setHeader('Content-Type','application/json');
@@ -45,6 +47,14 @@ const stub=http.createServer(async(req,res)=>{
  }
  if(request.stream){
    res.setHeader('Content-Type','text/event-stream');
+   if(request.instructions.startsWith('Trả lời')){
+     const delta=text=>res.write('data: '+JSON.stringify({type:'response.output_text.delta',delta:text})+'\n\n');
+     delta('Đang viết <b>ở đây</b> 📚. ');
+     if(request.input[0].content.includes('dừng'))return res.end();
+     await releaseAnswer;
+     delta(longAnswer);
+     return res.end('data: {"type":"response.completed","response":{"status":"completed"}}\n\n');
+   }
    const frame=Buffer.from('data: '+JSON.stringify({type:'response.output_text.delta',delta:'học 📚'})+'\r\n\r\n');
    const split=frame.indexOf('📚')+1;
    res.write(frame.subarray(0,split));
@@ -111,7 +121,23 @@ async function main(){
  assert.equal(race.filter(r=>r.status()===409).length,5);
  await post(page,wb,{...note,action:'edit',id,version},409);
  assert.equal((await other.request.get(base+'/practice?from='+id)).status(),409);
- await page.fill('[name=question]','Làm sao học tốt?');await click('Hỏi thư viện');
+ for(const url of await page.locator('link[rel=stylesheet],script[src]').evaluateAll(nodes=>nodes.map(n=>n.href||n.src))){
+   assert.match(new URL(url).pathname,/^\/(app|style)-[0-9a-f]{64}\.(css|js)$/);
+   assert.match((await page.request.get(url)).headers()['cache-control'],/immutable/);
+ }
+ assert.equal((await page.request.get(base+'/reflection')).headers()['cache-control'],'no-store');
+ const interrupted=await page.request.post(base+'/api/ask',{form:{question:'dừng'},headers:{origin:base}});
+ const partial=await interrupted.text();
+ assert(partial.includes('bị gián đoạn')&&!partial.includes('Đưa vào Phản tư'));
+ await page.fill('[name=question]','Làm sao học tốt?');
+ await page.getByRole('button',{name:'Hỏi thư viện'}).click({noWaitAfter:true});
+ try{
+   await page.waitForFunction(()=>document.querySelector('p.answer')?.textContent.includes('📚'));
+   assert.equal(await page.locator('.answer b').count(),0);
+   assert.equal(await page.getByText('Đưa vào Phản tư',{exact:true}).count(),0);
+   assert(await page.locator('.answer-progress').isVisible());
+ }finally{finishAnswer()}
+ console.log('PASS early HTML text, escaped model output, partial stream rejection and asset cache boundaries');
  await page.getByText('Đưa vào Phản tư',{exact:true}).click();
  assert((await page.inputValue('[name=body]')).includes(longAnswer));
  await click('Lưu phản tư');await page.waitForURL(base+'/reflection');
