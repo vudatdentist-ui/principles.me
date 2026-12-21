@@ -102,7 +102,7 @@ pub async fn propose(State(a): State<App>, h: HeaderMap) -> Result<Response> {
     lock(&tx, m).await?;
     dismiss(&tx, m, None).await?;
     let id:Uuid=tx.query_one("insert into ai_suggestions(workspace_id,requested_by_user_id,kind,model_provider,model_name,payload,acceptance_state)
- values($1,$2,'learning_pattern_candidate','ai',$3,$4,'pending') returning id",&[&m.space,&m.user,&setting("AI_MODEL")?,&data]).await?.get(0);
+ values($1,$2,'learning_pattern_candidate','9router',$3,$4,'pending') returning id",&[&m.space,&m.user,&setting("AI_MODEL")?,&data]).await?.get(0);
     tx.commit().await?;
     if h.get("content-type")
         .is_some_and(|v| v.as_bytes().starts_with(b"application/json"))

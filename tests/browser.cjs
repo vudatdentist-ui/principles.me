@@ -27,6 +27,16 @@ const stub=http.createServer(async(req,res)=>{
  if(req.url==='/v1/responses'){
  const request=JSON.parse(body);
  assert.equal(request.store,false);
+ if(request.stream){
+   const {question}=JSON.parse(request.input[0].content);
+   const expected=question==='So sánh hai cách học'?'medium':question==='Phân tích sâu cách học'?'high':'low';
+   assert.equal(request.reasoning.effort,expected);
+   assert.equal(request.instructions.includes('60-100'),expected==='low');
+ }else if(request.instructions.startsWith('Evidence synthesis')){
+   assert.equal(request.reasoning.effort,'medium');
+ }else if(/^(Compare these two reflections|Coaching draft for |Review the last user)/.test(request.instructions)){
+   assert.equal(request.reasoning.effort,'high');
+ }
  assert(Array.isArray(request.input));
  assert.equal(request.input[0].role,'user');
  assert.equal(typeof request.input[0].content,'string');
@@ -231,11 +241,11 @@ async function main(){
  const evidence=await api(client,'library',{query:question,locale:'vi',includeExternal:true});
  assert.equal(evidence.references[0].key,'R1');
  assert.equal(evidence.externalSearch.web,'skipped');
- for(const q of [question,'dừng']){
+ for(const q of [question,'So sánh hai cách học','Phân tích sâu cách học','dừng']){
     const r=await client.request.post(base+'/api/ask',{headers:{origin:base},data:{question:q}});
     assert.match(r.headers()['content-type'],/ndjson/);
     const events=(await r.text()).trim().split('\n').map(s=>JSON.parse(s));
-    assert.deepEqual(events.map(e=>e.type),['status','sources','status','token',q===question?'done':'error']);
+    assert.deepEqual(events.map(e=>e.type),['status','sources','status','token',q==='dừng'?'error':'done']);
     assert.equal(events[3].token,'học 📚');
  }
  const j={action:'journal-create',kind:'note',body:exact,lesson:''};
