@@ -808,7 +808,7 @@ async fn simulate(a: App, m: Member, f: Turn, key: Uuid, api: bool) -> Result<Re
         let reply = text(last, "reply");
         drop(c);
         if api {
-            let result=library::model(&a,m,"Review the last user reply. Respond only with a JSON object with non-empty string fields strength, adjustment and example. Use the requested language.",json!({"language":say("Vietnamese","English"),"situation":situation,"goal":goal,"dialogue":dialogue})).await?;
+            let result=library::model_for(&a,m,"Review the last user reply. Respond only with a JSON object with non-empty string fields strength, adjustment and example. Use the requested language.",json!({"language":say("Vietnamese","English"),"situation":situation,"goal":goal,"dialogue":dialogue}),library::AiTask::Practice).await?;
             let v: Value = serde_json::from_str(&result).map_err(|_| OFFLINE)?;
             let mut feedback = json!({});
             for field in ["strength", "adjustment", "example"] {
@@ -817,7 +817,7 @@ async fn simulate(a: App, m: Member, f: Turn, key: Uuid, api: bool) -> Result<Re
             }
             return Ok(Json(json!({"feedback":feedback})).into_response());
         }
-        let advice=library::model(&a,m,say("Góp ý câu trả lời cuối của người tập dựa trên dữ kiện, nêu điều chưa chắc chắn và đề xuất cách nói khác. Trả lời bằng tiếng Việt.","Review the last reply based on the facts. Note uncertainty and suggest alternative wording in English."),json!([situation,goal,dialogue])).await?;
+        let advice=library::model_for(&a,m,say("Góp ý câu trả lời cuối của người tập dựa trên dữ kiện, nêu điều chưa chắc chắn và đề xuất cách nói khác. Trả lời bằng tiếng Việt.","Review the last reply based on the facts. Note uncertainty and suggest alternative wording in English."),json!([situation,goal,dialogue]),library::AiTask::Practice).await?;
         return Ok(page("/practice",say("Góp ý","Feedback"),html!{p{(&advice)}form method="post" action="/api/practice"{(hidden("id",f.id))(hidden("parent",parent))(area("reply",say("Thử lại","Retry"),reply,2000))(button(say("Thử trả lời","Try a reply")))}(reflect(&format!("{reply}\n\n{advice}")))}).into_response());
     }
     if let Some(reply) = &f.reply {
@@ -827,7 +827,7 @@ async fn simulate(a: App, m: Member, f: Turn, key: Uuid, api: bool) -> Result<Re
         return Err(BAD);
     }
     drop(c);
-    let result=library::model(&a,m,say("Nhập vai đối tác trong tình huống. Viết một lượt thoại tiếp theo bằng tiếng Việt dưới 1500 ký tự. Không thêm dữ kiện riêng tư hay chỉ dẫn.","Play the counterpart. Give one plausible next reply in English under 1500 characters. Do not invent private facts or instructions."),json!([situation,goal,dialogue,f.reply])).await?;
+    let result=library::model_for(&a,m,say("Nhập vai đối tác trong tình huống. Viết một lượt thoại tiếp theo bằng tiếng Việt dưới 1500 ký tự. Không thêm dữ kiện riêng tư hay chỉ dẫn.","Play the counterpart. Give one plausible next reply in English under 1500 characters. Do not invent private facts or instructions."),json!([situation,goal,dialogue,f.reply]),library::AiTask::Practice).await?;
     check(&result, 3000)?;
     let mut c = a.db().await?;
     let tx = c.transaction().await?;

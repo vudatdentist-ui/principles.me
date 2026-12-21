@@ -80,7 +80,7 @@ const stub=http.createServer(async(req,res)=>{
 async function main(){
  await new Promise(resolve=>stub.listen(0,'127.0.0.1',resolve));
  const service='http://127.0.0.1:'+stub.address().port;
- const env={...process.env,AI_DAILY_RESPONSES_CALLS:'300',APP_ORIGIN:base,PORT:'3848',AUTH_SIGNUP_MODE:'open',AUTH_ATTEMPTS_PER_15_MINUTES:'100',ANYTHINGLLM_BASE_URL:service,ANYTHINGLLM_LIBRARY_WORKSPACE:'books',ANYTHINGLLM_API_KEY:randomUUID(),LITELLM_MODEL:'test',LITELLM_BASE_URL:service+'/v1',LITELLM_API_KEY:randomUUID()};
+ const env={...process.env,AI_DAILY_RESPONSES_CALLS:'300',APP_ORIGIN:base,PORT:'3848',AUTH_SIGNUP_MODE:'open',AUTH_ATTEMPTS_PER_15_MINUTES:'100',ANYTHINGLLM_BASE_URL:service,ANYTHINGLLM_LIBRARY_WORKSPACE:'books',ANYTHINGLLM_API_KEY:randomUUID(),AI_MODEL:'test',AI_BASE_URL:service+'/v1',AI_API_KEY:randomUUID(),AI_MAX_TOKENS:'2200'};
  delete env.PMAIL_SSO_SECRET;
  delete env.BREVO_API_KEY;
  const proc=spawn(path.resolve('target/debug/principles'+(process.platform==='win32'?'.exe':'')),[],{env,stdio:'inherit'});
