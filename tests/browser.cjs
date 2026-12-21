@@ -21,6 +21,10 @@ function seed(){
 const longAnswer = 'Cách học hiệu quả. '.repeat(500)+'[1] Kết thúc.';
 let finishAnswer;
 const releaseAnswer=new Promise(resolve=>{finishAnswer=resolve});
+const expectedEffort=new Map([
+ ['Làm sao học tốt?','low'],['So sánh hai cách học','medium'],
+ ['Phân tích sâu cách học','high'],['dừng','low']
+]);
 const stub=http.createServer(async(req,res)=>{
  let body=''; for await(const chunk of req) body+=chunk;
  res.setHeader('Content-Type','application/json');
@@ -29,7 +33,7 @@ const stub=http.createServer(async(req,res)=>{
  assert.equal(request.store,false);
  if(request.stream){
    const {question}=JSON.parse(request.input[0].content);
-   const expected=question==='So sánh hai cách học'?'medium':question==='Phân tích sâu cách học'?'high':'low';
+   const expected=expectedEffort.get(question);
    assert.equal(request.reasoning.effort,expected);
    assert.equal(request.instructions.includes('60-100'),expected==='low');
  }else if(request.instructions.startsWith('Evidence synthesis')){
@@ -81,7 +85,7 @@ const stub=http.createServer(async(req,res)=>{
  }else if(req.url==='/api/v1/workspace/books/vector-search'){
  const search=JSON.parse(body);
  assert.equal(search.topN,8);
- assert(['Làm sao học tốt?','dừng'].includes(search.query));
+ assert(expectedEffort.has(search.query));
  res.end(JSON.stringify({results:[{metadata:{title:'Sách thử',pageNumber:42},text:'Học qua thực hành.'}]}));
  }else if(req.url==='/api/v1/workspace/books'){
  res.end(JSON.stringify({workspace:[{slug:'books',documents:[{metadata:{title:'Sách thử'}}]}]}));
@@ -241,7 +245,7 @@ async function main(){
  const evidence=await api(client,'library',{query:question,locale:'vi',includeExternal:true});
  assert.equal(evidence.references[0].key,'R1');
  assert.equal(evidence.externalSearch.web,'skipped');
- for(const q of [question,'So sánh hai cách học','Phân tích sâu cách học','dừng']){
+ for(const q of expectedEffort.keys()){
     const r=await client.request.post(base+'/api/ask',{headers:{origin:base},data:{question:q}});
     assert.match(r.headers()['content-type'],/ndjson/);
     const events=(await r.text()).trim().split('\n').map(s=>JSON.parse(s));
