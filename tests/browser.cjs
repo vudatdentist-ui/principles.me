@@ -21,12 +21,26 @@ function seed(){
 const longAnswer = 'Cách học hiệu quả. '.repeat(500)+'[1] Kết thúc.';
 let finishAnswer;
 const releaseAnswer=new Promise(resolve=>{finishAnswer=resolve});
+const expectedEffort=new Map([
+ ['Làm sao học tốt?','low'],['So sánh hai cách học','medium'],
+ ['Phân tích sâu cách học','high'],['dừng','low']
+]);
 const stub=http.createServer(async(req,res)=>{
  let body=''; for await(const chunk of req) body+=chunk;
  res.setHeader('Content-Type','application/json');
  if(req.url==='/v1/responses'){
  const request=JSON.parse(body);
  assert.equal(request.store,false);
+ if(request.stream){
+   const {question}=JSON.parse(request.input[0].content);
+   const expected=expectedEffort.get(question);
+   assert.equal(request.reasoning.effort,expected);
+   assert.equal(request.instructions.includes('60-100'),expected==='low');
+ }else if(request.instructions.startsWith('Evidence synthesis')){
+   assert.equal(request.reasoning.effort,'medium');
+ }else if(/^(Compare these two reflections|Coaching draft for |Review the last user)/.test(request.instructions)){
+   assert.equal(request.reasoning.effort,'high');
+ }
  assert(Array.isArray(request.input));
  assert.equal(request.input[0].role,'user');
  assert.equal(typeof request.input[0].content,'string');
@@ -71,7 +85,7 @@ const stub=http.createServer(async(req,res)=>{
  }else if(req.url==='/api/v1/workspace/books/vector-search'){
  const search=JSON.parse(body);
  assert.equal(search.topN,8);
- assert(['Làm sao học tốt?','dừng'].includes(search.query));
+ assert(expectedEffort.has(search.query));
  res.end(JSON.stringify({results:[{metadata:{title:'Sách thử',pageNumber:42},text:'Học qua thực hành.'}]}));
  }else if(req.url==='/api/v1/workspace/books'){
  res.end(JSON.stringify({workspace:[{slug:'books',documents:[{metadata:{title:'Sách thử'}}]}]}));
@@ -80,7 +94,7 @@ const stub=http.createServer(async(req,res)=>{
 async function main(){
  await new Promise(resolve=>stub.listen(0,'127.0.0.1',resolve));
  const service='http://127.0.0.1:'+stub.address().port;
- const env={...process.env,AI_DAILY_RESPONSES_CALLS:'300',APP_ORIGIN:base,PORT:'3848',AUTH_SIGNUP_MODE:'open',AUTH_ATTEMPTS_PER_15_MINUTES:'100',ANYTHINGLLM_BASE_URL:service,ANYTHINGLLM_LIBRARY_WORKSPACE:'books',ANYTHINGLLM_API_KEY:randomUUID(),LITELLM_MODEL:'test',LITELLM_BASE_URL:service+'/v1',LITELLM_API_KEY:randomUUID()};
+ const env={...process.env,AI_DAILY_RESPONSES_CALLS:'300',APP_ORIGIN:base,PORT:'3848',AUTH_SIGNUP_MODE:'open',AUTH_ATTEMPTS_PER_15_MINUTES:'100',ANYTHINGLLM_BASE_URL:service,ANYTHINGLLM_LIBRARY_WORKSPACE:'books',ANYTHINGLLM_API_KEY:randomUUID(),AI_MODEL:'test',AI_BASE_URL:service+'/v1',AI_API_KEY:randomUUID(),AI_MAX_TOKENS:'2200'};
  delete env.PMAIL_SSO_SECRET;
  delete env.BREVO_API_KEY;
  const proc=spawn(path.resolve('target/debug/principles'+(process.platform==='win32'?'.exe':'')),[],{env,stdio:'inherit'});
@@ -231,11 +245,11 @@ async function main(){
  const evidence=await api(client,'library',{query:question,locale:'vi',includeExternal:true});
  assert.equal(evidence.references[0].key,'R1');
  assert.equal(evidence.externalSearch.web,'skipped');
- for(const q of [question,'dừng']){
+ for(const q of expectedEffort.keys()){
     const r=await client.request.post(base+'/api/ask',{headers:{origin:base},data:{question:q}});
     assert.match(r.headers()['content-type'],/ndjson/);
     const events=(await r.text()).trim().split('\n').map(s=>JSON.parse(s));
-    assert.deepEqual(events.map(e=>e.type),['status','sources','status','token',q===question?'done':'error']);
+    assert.deepEqual(events.map(e=>e.type),['status','sources','status','token',q==='dừng'?'error':'done']);
     assert.equal(events[3].token,'học 📚');
  }
  const j={action:'journal-create',kind:'note',body:exact,lesson:''};
