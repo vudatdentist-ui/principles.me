@@ -61,7 +61,7 @@ const stub=http.createServer(async(req,res)=>{
  }
  if(request.stream){
    res.setHeader('Content-Type','text/event-stream');
-   if(request.instructions.startsWith('Trả lời')){
+   if(request.instructions.startsWith('Answer the library question')){
      const delta=text=>res.write('data: '+JSON.stringify({type:'response.output_text.delta',delta:text})+'\n\n');
      delta('Đang viết <b>ở đây</b> 📚. ');
      if(request.input[0].content.includes('dừng'))return res.end();
@@ -84,7 +84,7 @@ const stub=http.createServer(async(req,res)=>{
    const data=request.instructions.startsWith('Evidence')?{summary:'Kết quả',limits:'',points:[{title:'Học',text:'Thực hành',sources:['R1']}]}:{strength:'good',adjustment:'shorter',example:'hello'};
    return res.end(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(data)}]}]}));
  }
- const text=request.instructions.startsWith('Trả lời')?longAnswer:'Bạn có thể nói rõ hơn không?';
+ const text=request.instructions.startsWith('Answer the library question')?longAnswer:'Bạn có thể nói rõ hơn không?';
  res.end(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]}));
  }else if(req.url==='/api/v1/workspace/books/vector-search'){
  const search=JSON.parse(body);
