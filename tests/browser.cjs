@@ -66,7 +66,11 @@ const stub=http.createServer(async(req,res)=>{
      delta('Đang viết <b>ở đây</b> 📚. ');
      if(request.input[0].content.includes('dừng'))return res.end();
      await releaseAnswer;
+     const {sources}=JSON.parse(request.input[0].content);
+     assert.deepEqual(sources.map(s=>s.key),['[1]','[2]']);
      delta(longAnswer);
+     delta(' [2');
+     delta(']');
      return res.end('data: {"type":"response.completed","response":{"status":"completed"}}\n\n');
    }
    const frame=Buffer.from('data: '+JSON.stringify({type:'response.output_text.delta',delta:'học 📚'})+'\r\n\r\n');
@@ -86,7 +90,7 @@ const stub=http.createServer(async(req,res)=>{
  const search=JSON.parse(body);
  assert.equal(search.topN,8);
  assert(expectedEffort.has(search.query));
- res.end(JSON.stringify({results:[{metadata:{title:'Sách thử',pageNumber:42},text:'Học qua thực hành.'}]}));
+ res.end(JSON.stringify({results:[{metadata:{title:'Sách thử',pageNumber:42},text:'Học qua thực hành.'},{metadata:{title:'Sách thử',chunkSource:'Chapter 69 > Polytopia > OEBPS/part0138.xhtml'},text:'Bằng chứng thứ hai.'}]}));
  }else if(req.url==='/api/v1/workspace/books'){
  res.end(JSON.stringify({workspace:[{slug:'books',documents:[{metadata:{title:'Sách thử'}}]}]}));
  }else{res.writeHead(404);res.end()}
@@ -152,7 +156,15 @@ async function main(){
    assert(await page.locator('.answer-progress').isVisible());
  }finally{finishAnswer()}
  console.log('PASS early HTML text, escaped model output, partial stream rejection and asset cache boundaries');
+ const citation=page.locator('p.answer a').filter({hasText:'[2]'});
+ await citation.click();
+ const opened=page.locator('.sources details[open]');
+ assert.match(await opened.locator('summary').innerText(),/Chapter 69 · Polytopia/);
+ assert.equal(await opened.locator('blockquote').innerText(),'Bằng chứng thứ hai.');
+ assert.equal(await opened.locator('small').innerText(),'OEBPS/part0138.xhtml');
+ assert.equal(await page.locator('.answer b').count(),0);
  await page.getByText('Đưa vào Phản tư',{exact:true}).click();
+ assert((await page.inputValue('[name=body]')).includes('[2] Sách thử · Chapter 69 · Polytopia'));
  assert((await page.inputValue('[name=body]')).includes(longAnswer));
  await click('Lưu phản tư');await page.waitForURL(base+'/reflection');
  assert((await page.locator('article').first().innerText()).includes('Kết thúc.'));

@@ -42,3 +42,9 @@ header a.pending::after{content:"";position:fixed;inset:0 auto auto 0;height:3px
 main:has(.answer-end) .answer-progress{display:none}
 .answer-end{grid-row:3}
 .answer-progress{color:var(--green);font-size:.9rem}
+
+.answer a{font-weight:650;white-space:nowrap;padding:2px 3px}
+.sources h2{font-size:1.25rem;margin:0}
+.sources details{scroll-margin-top:24px}
+.sources details[open]{padding-bottom:6px}
+.sources small{display:block}

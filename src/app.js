@@ -94,3 +94,32 @@ for (const form of document.forms) {
     } finally { ask.disabled = false; }
   });
 }
+
+// Enhance only references validated by the server after the stream completes.
+const answer = document.querySelector('p.answer');
+const sources = new Map(Array.from(document.querySelectorAll('.sources details[data-citation]'),
+  source => [source.dataset.citation, source]));
+if (answer && sources.size) {
+  const fragment = document.createDocumentFragment();
+  for (const part of answer.textContent.split(/(\[[0-9]+\])/g)) {
+    const source = sources.get(part);
+    if (!source) {
+      fragment.append(part);
+      continue;
+    }
+    const link = document.createElement('a');
+    source.id = 'source-' + part.slice(1, -1);
+    link.href = '#' + source.id;
+    link.textContent = part;
+    link.title = source.querySelector('summary').textContent;
+    link.setAttribute('aria-label', link.title);
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      source.open = true;
+      source.querySelector('summary').focus({preventScroll:true});
+      source.scrollIntoView({block:'start'});
+    });
+    fragment.append(link);
+  }
+  answer.replaceChildren(fragment);
+}
