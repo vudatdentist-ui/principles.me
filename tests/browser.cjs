@@ -156,7 +156,7 @@ async function main(){
    assert(await page.locator('.answer-progress').isVisible());
  }finally{finishAnswer()}
  console.log('PASS early HTML text, escaped model output, partial stream rejection and asset cache boundaries');
- const citation=page.locator('p.answer a').filter({hasText:'[2]'});
+  const citation=page.locator('p.answer button').filter({hasText:'[2]'});
  await citation.click();
  const opened=page.locator('.sources details[open]');
  assert.match(await opened.locator('summary').innerText(),/Chapter 69 · Polytopia/);
