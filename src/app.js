@@ -107,17 +107,19 @@ if (answer && sources.size) {
       fragment.append(part);
       continue;
     }
-    const link = document.createElement('a');
-    source.id = 'source-' + part.slice(1, -1);
-    link.href = '#' + source.id;
+    const link = document.createElement('button');
+    link.type = 'button';
+    source.id = `source-${Number(part.slice(1, -1))}`;
+    link.dataset.sourceId = source.id;
     link.textContent = part;
     link.title = source.querySelector('summary').textContent;
     link.setAttribute('aria-label', link.title);
-    link.addEventListener('click', event => {
-      event.preventDefault();
-      source.open = true;
-      source.querySelector('summary').focus({preventScroll:true});
-      source.scrollIntoView({block:'start'});
+    link.addEventListener('click', () => {
+      const target = document.getElementById(link.dataset.sourceId);
+      if (!target) return;
+      target.open = true;
+      target.querySelector('summary').focus({preventScroll:true});
+      target.scrollIntoView({block:'start'});
     });
     fragment.append(link);
   }
