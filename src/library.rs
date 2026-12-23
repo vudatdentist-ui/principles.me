@@ -495,9 +495,19 @@ fn book_sources(data: &Value) -> Result<Vec<Value>> {
         } else {
             None
         };
+        let page_marker = path
+            .last()
+            .copied()
+            .filter(|part| page_number(&Value::Null, Some(part)).is_some());
+        if page_marker.is_some() {
+            path.pop();
+        }
         let chapter = field("chapter").or_else(|| path.first().copied());
         let section = field("section").or_else(|| path.get(1).copied());
-        let loc = field("source_loc").or(file);
+        let loc = field("source_loc")
+            .or(file)
+            .or(page_marker)
+            .or_else(|| field("chunkSource"));
         let page = page_number(meta, loc);
         let mut label = vec![title.trim()];
         for part in [chapter, section].into_iter().flatten() {
@@ -533,7 +543,12 @@ fn page_number(meta: &Value, source_loc: Option<&str>) -> Option<u64> {
     {
         return Some(page);
     }
-    let loc = source_loc?.trim().to_ascii_lowercase();
+    let loc = source_loc?
+        .trim()
+        .rsplit(" > ")
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let digits = loc
         .strip_prefix("page")
         .or_else(|| loc.strip_prefix("p."))
@@ -1006,6 +1021,7 @@ mod tests {
         assert_eq!(refs[0]["page"], 5);
         assert_eq!(refs[0]["citationLabel"], "Book · A · Trang 5");
         assert_eq!(page_number(&json!({}), Some("p. 42")), Some(42));
+        assert_eq!(page_number(&json!({}), Some("Book > p. 43")), Some(43));
         assert_eq!(page_number(&json!({"pageNumber":"7"}), None), Some(7));
         assert_eq!(refs[1]["citationLabel"], "Plain");
         refs.push(json!({"title":"Article","url":"https://example.org","text":"z"}));
