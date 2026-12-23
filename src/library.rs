@@ -498,6 +498,7 @@ fn book_sources(data: &Value) -> Result<Vec<Value>> {
         let chapter = field("chapter").or_else(|| path.first().copied());
         let section = field("section").or_else(|| path.get(1).copied());
         let loc = field("source_loc").or(file);
+        let page = page_number(meta, loc);
         let mut label = vec![title.trim()];
         for part in [chapter, section].into_iter().flatten() {
             if !label
@@ -507,15 +508,38 @@ fn book_sources(data: &Value) -> Result<Vec<Value>> {
                 label.push(part);
             }
         }
+        let citation_label = match page {
+            Some(page) => format!("{} · Trang {page}", label.join(" · ")),
+            None => label.join(" · "),
+        };
         refs.push(json!({
             "key":format!("R{}",refs.len()+1), "sourceType":"shared_library",
-            "provider":"anythingllm", "title":title, "page":meta["pageNumber"],
+            "provider":"anythingllm", "title":title, "page":page,
             "chapter":chapter, "section":section, "sourceLoc":loc,
-            "citationLabel":label.join(" · "),
+            "citationLabel":citation_label,
             "text":text.chars().take(3500).collect::<String>()
         }));
     }
     Ok(refs)
+}
+
+fn page_number(meta: &Value, source_loc: Option<&str>) -> Option<u64> {
+    if let Some(page) = meta["pageNumber"].as_u64() {
+        return Some(page);
+    }
+    if let Some(page) = meta["pageNumber"]
+        .as_str()
+        .and_then(|value| value.trim().parse().ok())
+    {
+        return Some(page);
+    }
+    let loc = source_loc?.trim().to_ascii_lowercase();
+    let digits = loc
+        .strip_prefix("page")
+        .or_else(|| loc.strip_prefix("p."))
+        .or_else(|| loc.strip_prefix("p "))?
+        .trim();
+    digits.parse().ok()
 }
 
 pub async fn books(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
@@ -979,7 +1003,10 @@ mod tests {
             {"metadata":{"title":"Book","chapter":"Book","section":"A","source_loc":"page 5"},"text":"x"},
             {"metadata":{"title":"Plain"},"text":"y"}
         ]})).unwrap();
-        assert_eq!(refs[0]["citationLabel"], "Book · A");
+        assert_eq!(refs[0]["page"], 5);
+        assert_eq!(refs[0]["citationLabel"], "Book · A · Trang 5");
+        assert_eq!(page_number(&json!({}), Some("p. 42")), Some(42));
+        assert_eq!(page_number(&json!({"pageNumber":"7"}), None), Some(7));
         assert_eq!(refs[1]["citationLabel"], "Plain");
         refs.push(json!({"title":"Article","url":"https://example.org","text":"z"}));
         number_passages(&mut refs);
