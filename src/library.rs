@@ -283,6 +283,15 @@ async fn generate(
         limit("ASK_RATE_LIMIT_PER_HOUR", 30)?,
     )
     .await?;
+    // One person must not use up the allowance shared by everyone.
+    quota(
+        a,
+        &m.space.to_string(),
+        "ai.user.day",
+        86400,
+        limit("AI_DAILY_CALLS_PER_USER", 60)?,
+    )
+    .await?;
     quota(
         a,
         "application:principles",

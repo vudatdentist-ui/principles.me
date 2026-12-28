@@ -180,6 +180,9 @@ jobs:
           grep -qi '^location: https://mail.principles.me/principles/authorize?' /tmp/sso
           grep -qi '^set-cookie: __Host-principles-pmail=.*HttpOnly.*Secure' /tmp/sso
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$local_url/api/auth/pmail/callback?state=invalid&code=invalid")" = 403
+          grep -qi '^strict-transport-security: max-age=' /tmp/sso
+          flow=$(printf 'a%.0s' $(seq 43))
+          curl -sS -H "Cookie: __Host-principles-pmail=$flow.$flow" "$local_url/api/auth/pmail/callback?error=access_denied&state=$flow" | grep -q 'Pmail không cho phép'
           python - <<'PY'
           import json, secrets, urllib.error, urllib.request
           payload = json.dumps(dict(email='signup@principles.invalid', password=secrets.token_urlsafe(32))).encode()

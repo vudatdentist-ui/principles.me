@@ -71,6 +71,24 @@ fn encode(raw: &str, salt: &[u8]) -> Result<String> {
     .join("$"))
 }
 
+/// Client address from the trusted ingress. One IPv6 subscriber holds a whole /64.
+fn client(h: &HeaderMap) -> String {
+    let addr = h
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.rsplit(',').next())
+        .unwrap_or("local")
+        .trim();
+    match addr.parse::<std::net::IpAddr>().map(|ip| ip.to_canonical()) {
+        Ok(std::net::IpAddr::V6(ip)) => {
+            let [a, b, c, d, ..] = ip.segments();
+            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+        }
+        Ok(ip) => ip.to_string(),
+        Err(_) => addr.to_owned(),
+    }
+}
+
 async fn password(raw: String, previous: Option<String>) -> Result<String> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
     if raw.is_empty() || raw.len() > 1024 {
@@ -156,10 +174,12 @@ async fn create(
     email: &str,
     hash: &str,
     subject: Option<&str>,
-) -> Result<Uuid> {
-    let id:Uuid=tx.query_one("insert into users(email,email_normalized,password_hash,pmail_subject,email_verified_at)
+) -> Result<Option<Uuid>> {
+    let Some(row)=tx.query_opt("insert into users(email,email_normalized,password_hash,pmail_subject,email_verified_at)
         values($1,$1,$2,$3,case when $3::text is not null then now() end)
-        returning id",&[&email,&hash,&subject]).await?.get(0);
+        on conflict(email_normalized) do nothing
+        returning id",&[&email,&hash,&subject]).await? else{return Ok(None)};
+    let id: Uuid = row.get(0);
     tx.execute(
         "with w as (insert into workspaces(kind,name,created_by_user_id)
         values('personal','Personal',$1)
@@ -170,7 +190,7 @@ async fn create(
         &[&id],
     )
     .await?;
-    Ok(id)
+    Ok(Some(id))
 }
 
 fn optional(a: &App) -> bool {
@@ -374,15 +394,10 @@ async fn authenticate(a: App, h: HeaderMap, action: String, q: Login) -> Result<
         return Ok(r);
     }
     let email = q.email.trim().to_lowercase();
-    let addr = h
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.rsplit(',').next())
-        .unwrap_or("local")
-        .trim();
+    let addr = client(&h);
     quota(
         &a,
-        &digest(addr),
+        &digest(&addr),
         "auth.ip",
         900,
         limit("AUTH_ATTEMPTS_PER_15_MINUTES", 10)?,
@@ -423,7 +438,7 @@ async fn authenticate(a: App, h: HeaderMap, action: String, q: Login) -> Result<
         if reset {
             let hash = password(q.password, None).await?;
             tx.execute(
-                "update users set password_hash=$2,updated_at=now() where id=$1",
+                "update users set password_hash=$2,email_verified_at=coalesce(email_verified_at,now()),updated_at=now() where id=$1",
                 &[&id, &hash],
             )
             .await?;
@@ -453,14 +468,37 @@ async fn authenticate(a: App, h: HeaderMap, action: String, q: Login) -> Result<
     {
         return Err(BAD);
     }
-    quota(&a, &digest(&email), "auth.email", 900, 8).await?;
+    if action == "signin" {
+        // A stranger's failed attempts must not lock the owner out. The high
+        // shared ceiling only slows guessing spread over many addresses.
+        let pair = digest(&format!("{email} {addr}"));
+        quota(&a, &pair, "auth.signin", 900, 8).await?;
+        quota(&a, &digest(&email), "auth.signin.all", 900, 100).await?;
+    } else {
+        quota(&a, &digest(&email), "auth.mail", 900, 8).await?;
+    }
     match action.as_str() {
         "forgot" | "resend" => send(&a, &email, action == "forgot").await,
         "signup" if open() => {
             let hash = password(q.password, None).await?;
             let mut c = a.db().await?;
             let tx = c.transaction().await?;
-            let id = create(&tx, &email, &hash, None).await?;
+            let Some(id) = create(&tx, &email, &hash, None).await? else {
+                if optional(&a) {
+                    return Err(Failure(
+                        StatusCode::CONFLICT,
+                        say(
+                            "Email này đã có tài khoản. Hãy đăng nhập hoặc lấy lại mật khẩu.",
+                            "This email already has an account. Sign in or recover your password.",
+                        ),
+                    ));
+                }
+                drop(tx);
+                drop(c);
+                // Same response as a new account. Only the mailbox owner learns
+                // that it exists and sets the password, whoever registered first.
+                return send(&a, &email, true).await;
+            };
             if optional(&a) {
                 let r = session(&tx, &a, id, 2592000).await?;
                 tx.commit().await?;
@@ -536,8 +574,12 @@ pub async fn start(State(a): State<App>) -> Result<Response> {
 
 #[derive(Deserialize)]
 pub struct Callback {
+    #[serde(default)]
     state: String,
+    #[serde(default)]
     code: String,
+    #[serde(default)]
+    error: String,
 }
 
 #[derive(Deserialize)]
@@ -559,9 +601,20 @@ pub async fn callback(
         || !opaque(state)
         || !opaque(verifier)
         || !opaque(&q.state)
-        || !opaque(&q.code)
         || !bool::from(state.as_bytes().ct_eq(q.state.as_bytes()))
     {
+        return Err(DENIED);
+    }
+    if !q.error.is_empty() {
+        return Err(Failure(
+            StatusCode::FORBIDDEN,
+            say(
+                "Pmail không cho phép tài khoản này đăng nhập Principles. Hãy dùng hộp thư @principles.me đang hoạt động hoặc đăng nhập bằng mật khẩu.",
+                "Pmail did not allow this account to sign in to Principles. Use an active @principles.me mailbox or sign in with a password.",
+            ),
+        ));
+    }
+    if !opaque(&q.code) {
         return Err(DENIED);
     }
     let Identity { subject, email } = a
@@ -616,15 +669,14 @@ pub async fn callback(
             }
             id
         }
-        [] if me.is_none() && open() => {
-            create(
-                &tx,
-                &email,
-                &password(token()?, None).await?,
-                Some(&subject),
-            )
-            .await?
-        }
+        [] if me.is_none() && open() => create(
+            &tx,
+            &email,
+            &password(token()?, None).await?,
+            Some(&subject),
+        )
+        .await?
+        .ok_or(STALE)?,
         _ => return Err(DENIED),
     };
     let mut res = session(&tx, &a, id, 43200).await?;
@@ -784,8 +836,8 @@ pub async fn manage(State(a): State<App>, h: HeaderMap, Form(q): Form<Manage>) -
         return Err(Failure(
             StatusCode::CONFLICT,
             say(
-                "Hãy chuyển quyền sở hữu tổ chức trước.",
-                "Transfer organization ownership first.",
+                "Hãy chuyển quyền sở hữu hoặc xóa tổ chức của bạn trong trang Tổ chức trước.",
+                "Transfer or delete your organizations on the Organization page first.",
             ),
         ));
     }

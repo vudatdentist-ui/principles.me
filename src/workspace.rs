@@ -33,12 +33,27 @@ pub fn reflect(body: &str) -> Markup {
     form method="post" action=(SAVE){(hidden("action","note"))(entry(body,"","note"))}}}
 }
 
-pub async fn journal(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
+#[derive(Deserialize)]
+pub struct Older {
+    before: Option<Uuid>,
+}
+const PAGE: usize = 30;
+
+pub async fn journal(
+    State(a): State<App>,
+    h: HeaderMap,
+    Query(q): Query<Older>,
+) -> Result<Html<String>> {
     let m = auth::require(&a, &h).await?;
-    let rows=a.db().await?.query("select id,xmin::text as version,body,kind,lesson,to_char(created_at at time zone 'Asia/Ho_Chi_Minh','DD/MM/YYYY · HH24:MI') as stamp
+    let mut rows=a.db().await?.query("select id,xmin::text as version,body,kind,lesson,to_char(created_at at time zone 'Asia/Ho_Chi_Minh','DD/MM/YYYY · HH24:MI') as stamp
         from journal_entries
         where workspace_id=$1
-        order by created_at desc",&[&m.space]).await?;
+        and ($2::uuid is null or (created_at,id)<(select created_at,id from journal_entries where workspace_id=$1 and id=$2))
+        order by created_at desc,id desc
+        limit $3",&[&m.space,&q.before,&(PAGE as i64+1)]).await?;
+    let more = rows.len() > PAGE;
+    rows.truncate(PAGE);
+    let last = rows.last().filter(|_| more).map(|r| r.get::<_, Uuid>("id"));
     Ok(page(
         "/reflection",
         say("Phản tư", "Reflection"),
@@ -51,6 +66,10 @@ pub async fn journal(State(a): State<App>, h: HeaderMap) -> Result<Html<String>>
         details{summary{(say("Chỉnh sửa","Edit"))}form method="post" action=(SAVE){(hidden("action","edit"))(version(&r))(entry(text(&r,"body"),text(&r,"lesson"),text(&r,"kind")))}}
         details{summary{(say("Xóa ghi chú","Delete entry"))}form method="post" action=(SAVE){(hidden("action","remove"))(version(&r))button.danger{(say("Xác nhận xóa","Confirm deletion"))}}}
         }}
+        div.row{
+        @if q.before.is_some(){a href="/reflection"{(say("Ghi chú mới nhất","Latest entries"))}}
+        @if let Some(id)=last{a href=(format!("/reflection?before={id}")){(say("Ghi chú cũ hơn","Older entries"))}}
+        }
         },
     ))
 }
@@ -613,7 +632,7 @@ pub async fn practice(
         form method="post" action="/api/practice"{(record(&r))(hidden("coach",t.get::<_,Uuid>(0)))(button(say("Nhận góp ý","Get feedback")))}
         }
         blockquote{(say("Phản ứng giả định · ","Simulated response · "))(text(t,"counterpart"))}
-        form method="post" action="/api/practice"{(record(&r))(hidden("parent",t.get::<_,Uuid>(0)))(area("reply",say("Câu trả lời của bạn","Your reply"),"",2000))(button("Thử trả lời"))}
+        form method="post" action="/api/practice"{(record(&r))(hidden("parent",t.get::<_,Uuid>(0)))(area("reply",say("Câu trả lời của bạn","Your reply"),"",2000))(button(say("Thử trả lời","Try a reply")))}
         }}
         }}
         },

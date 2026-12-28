@@ -101,6 +101,7 @@ async function main(){
  const env={...process.env,AI_DAILY_RESPONSES_CALLS:'300',APP_ORIGIN:base,PORT:'3848',AUTH_SIGNUP_MODE:'open',AUTH_ATTEMPTS_PER_15_MINUTES:'100',ANYTHINGLLM_BASE_URL:service,ANYTHINGLLM_LIBRARY_WORKSPACE:'books',ANYTHINGLLM_API_KEY:randomUUID(),AI_MODEL:'test',AI_BASE_URL:service+'/v1',AI_API_KEY:randomUUID(),AI_MAX_TOKENS:'2200'};
  delete env.PMAIL_SSO_SECRET;
  delete env.BREVO_API_KEY;
+ sql("insert into rate_limit_buckets(scope_key,action,window_start,count) values('expired','test',now()-interval '3 days',1),('recent','test',now()-interval '1 day',1)");
  const proc=spawn(path.resolve('target/debug/principles'+(process.platform==='win32'?'.exe':'')),[],{env,stdio:'inherit'});
  let browser;
  try{
@@ -437,6 +438,100 @@ async function main(){
  await post(outsider,'/api/auth/signin',{email:c.email,password:reset.password});
  await post(outsider,'/account',{action:'delete',password:reset.password,confirm:'DELETE'});
  assert.equal(sql("select count(*) from workspaces where id='"+c.space+"'"),'0');
+ // Operational rows expire. Recent windows stay.
+ for(let i=0;i<20&&sql("select count(*) from rate_limit_buckets where scope_key='expired'")!=='0';i++)await new Promise(r=>setTimeout(r,200));
+ assert.equal(sql("select string_agg(scope_key,',') from rate_limit_buckets where action='test'"),'recent');
+ const d=seed(),e=seed();
+ // Failed attempts from one network must not lock out the owner elsewhere.
+ const attempt=async(who,secret,address)=>(await fetch(base+'/api/auth/signin',{method:'POST',redirect:'manual',headers:{origin:base,'x-forwarded-for':address},body:new URLSearchParams({email:who.email,password:secret})})).status;
+ for(let i=0;i<8;i++)assert.equal(await attempt(d,'wrong','2001:db8:1:2::'+(i+1)),400);
+ assert.equal(await attempt(d,password,'2001:db8:1:2:ffff::9'),429);
+ assert.equal(await attempt(d,password,'198.51.100.7'),303);
+ // Known and unknown addresses get the same sign-up answer.
+ const known=await post(outsider,'/api/auth/signup',{email:d.email,password:randomUUID()},503);
+ const unknown=await post(outsider,'/api/auth/signup',{email:randomUUID()+'@example.invalid',password:randomUUID()},503);
+ assert.equal(await known.text(),await unknown.text());
+ // A reset link proves control of the mailbox.
+ sql("update users set email_verified_at=null where id='"+e.user+"'");
+ assert.equal(await attempt(e,password,'198.51.100.8'),403);
+ const proof=randomUUID();
+ sql("insert into password_reset_tokens(user_id,token_hash,expires_at) values('"+e.user+"','"+digest(proof)+"',now()+interval '1 hour')");
+ await post(outsider,'/api/auth/reset',{token:proof,password},200);
+ const owner=await login(d),member=await login(e);
+ // Browsers send CRLF but count one character per line break.
+ const lines=('a'.repeat(99)+'\r\n').repeat(40);
+ await post(owner,wb,{action:'note',kind:'note',body:'x',lesson:('b'.repeat(99)+'\r\n').repeat(30)});
+ assert.equal(sql("select length(lesson) from journal_entries where workspace_id='"+d.space+"'"),'3000');
+ await post(owner,'/me',{op:'goal',body:lines,extra:'why'});
+ assert.equal(sql("select length(desired_state) from goals where workspace_id='"+d.space+"'"),'4000');
+ // Older entries page without gaps, repeats or access to other accounts.
+ sql("insert into journal_entries(workspace_id,kind,body,created_at) select '"+d.space+"','note','entry-'||i||'.',now()-interval '1 day' from generate_series(1,64) i");
+ const seen=[];
+ await owner.goto(base+'/reflection');
+ for(let i=0;i<3;i++){
+  seen.push(...(await owner.locator('main').innerText()).match(/entry-\d+\./g));
+  const older=owner.getByRole('link',{name:'Ghi chú cũ hơn'});
+  if(i<2)await Promise.all([owner.waitForURL(/before=/),older.click()]);else assert.equal(await older.count(),0);
+  if(i===0)await owner.waitForLoadState();
+ }
+ assert.equal(seen.length,64);assert.equal(new Set(seen).size,64);
+ const foreign=sql("select id from journal_entries where workspace_id='"+a.space+"' limit 1");
+ assert(!(await (await owner.request.get(base+'/reflection?before='+foreign)).text()).includes('entry-'));
+ // Conflicts explain the missing step.
+ const own=table=>sql("select id from "+table+" where workspace_id='"+d.space+"' order by created_at desc limit 1");
+ const act=(op,target,body,fields={},status=303)=>post(owner,'/me',{op,id:target,body,...fields},status);
+ const goal=own('goals');await act('problem',goal,'Same');
+ const problem=own('problems'),pair=[];
+ for(let i=0;i<2;i++){
+  await act('diagnose',problem,'Cause');await act('design',own('diagnoses'),'Change',{extra:'Result',signal:'Signal',reason:'Reason'});
+  const design=own('designs');
+  assert((await (await act('outcome',design,'Early',{extra:'mixed'},409)).text()).includes('ít nhất một hành động'));
+  await act('act',design,'Do');await act('status',own('execution_actions'),'completed');
+  await act('outcome',design,'Done',{extra:'mixed'});
+  assert((await (await act('outcome',design,'Again',{extra:'mixed'},409)).text()).includes('đã được ghi nhận'));
+  await act('reflect',own('outcomes'),'Happened',{extra:'Lesson'});pair.push(own('reflections'));
+ }
+ const repeated=await post(owner,'/learning',{op:'pattern',id:pair[0],second:pair[1],body:'Pattern',extra:'Try'},409);
+ assert((await repeated.text()).includes('hai vấn đề khác nhau'));
+ await owner.goto(base+'/learning');assert.equal(await owner.locator('select[name=second]').count(),0);
+ // One account cannot use the shared AI allowance.
+ sql("insert into rate_limit_buckets(scope_key,action,window_start,count) values('"+d.space+"','ai.user.day',to_timestamp(floor(extract(epoch from now())/86400)*86400),60)");
+ const shared=()=>sql("select coalesce(sum(count),0) from rate_limit_buckets where action='ai.upstream.responses'");
+ const spent=shared();
+ await post(owner,'/api/assist',{intent:'goal',context:'Test'},429);
+ assert.equal(shared(),spent);
+ // Leaving keeps shared records without the person. Ownership can move.
+ await post(owner,orgPath,{op:'create',body:'Tạm thời',extra:'Thử'});
+ const temp=sql("select id from workspaces where kind='organization' and created_by_user_id='"+d.user+"'");
+ const role2=who=>sql("select coalesce(max(role),'none') from workspace_memberships where workspace_id='"+temp+"' and user_id='"+who.user+"'");
+ await post(owner,orgPath,{op:'invite',org:temp,body:e.email});
+ await post(member,orgPath,{op:'issue',org:temp,body:'Vấn đề chung',extra:'Thực tế',why:'Mâu thuẫn'});
+ await post(owner,orgPath,{op:'evidence',org:temp,person:e.user,body:'Bối cảnh',extra:'Quan sát',why:'Có'});
+ for(const op of ['remove','transfer','dissolve'])await post(member,orgPath,{op,org:temp,person:d.user,body:'Tạm thời'},403);
+ for(const op of ['remove','transfer','dissolve','leave'])await post(page,orgPath,{op,org:temp,person:e.user,body:'Tạm thời'},403);
+ await post(owner,orgPath,{op:'leave',org:temp,body:''},409);
+ await post(owner,orgPath,{op:'dissolve',org:temp,body:'Tạm thời'},409);
+ await owner.goto(base+'/organization');
+ await owner.getByText('Chuyển quyền sở hữu',{exact:true}).first().evaluate(x=>{for(let p=x.closest('details');p;p=p.parentElement.closest('details'))p.open=true});
+ await Promise.all([owner.waitForResponse(r=>r.request().method()==='POST'),owner.getByRole('button',{name:'Chuyển quyền sở hữu'}).click()]);
+ assert.equal(role2(e),'owner');assert.equal(role2(d),'member');
+ await post(member,orgPath,{op:'transfer',org:temp,person:d.user,body:''});
+ await post(member,orgPath,{op:'leave',org:temp,body:''});
+ assert.equal(role2(e),'none');
+ assert.equal(sql("select u.status from organization_issues i join users u on u.id=i.created_by_user_id where i.workspace_id='"+temp+"'"),'disabled');
+ assert.equal(sql("select count(*) from organization_context_evidence where workspace_id='"+temp+"'"),'0');
+ assert(!(await (await member.request.get(base+orgPath)).text()).includes('Vấn đề chung'));
+ const page2=await (await owner.request.get(base+orgPath)).text();
+ assert(page2.includes('Vấn đề chung')&&!page2.includes(e.email));
+ await post(owner,orgPath,{op:'invite',org:temp,body:e.email});
+ await post(owner,orgPath,{op:'remove',org:temp,person:e.user,body:''});
+ assert.equal(role2(e),'none');
+ await post(owner,'/account',{action:'delete',password,confirm:'DELETE'},409);
+ await post(owner,orgPath,{op:'dissolve',org:temp,body:'Sai tên'},400);
+ await post(owner,orgPath,{op:'dissolve',org:temp,body:'Tạm thời'});
+ assert.equal(sql("select count(*) from workspaces where id='"+temp+"'"),'0');
+ await post(owner,'/account',{action:'delete',password,confirm:'DELETE'});
+ console.log('PASS sign-in isolation, cleanup, line breaks, paging, guidance, AI allowance and organization exit');
  await post(page,'/api/auth/signout',{});
  assert.equal((await page.request.get(base+'/reflection',{maxRedirects:0})).status(),303);
  assert.deepEqual(errors,[]);

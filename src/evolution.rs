@@ -108,7 +108,7 @@ pub async fn learning(State(a): State<App>, h: HeaderMap) -> Result<Html<String>
     let c = a.db().await?;
     let cases = c
         .query(
-            "select id,happened,learning
+            "select id,happened,learning,problem_id
         from reflections
         where workspace_id=$1
         and problem_id is not null
@@ -118,6 +118,10 @@ pub async fn learning(State(a): State<App>, h: HeaderMap) -> Result<Html<String>
             &[&m.space],
         )
         .await?;
+    // A recurring pattern needs two different problems. Preselect such a pair.
+    let other = cases
+        .iter()
+        .position(|r| r.get::<_, Uuid>(3) != cases[0].get::<_, Uuid>(3));
     let rules = c
         .query(
             "select id,rule,xmin::text
@@ -147,9 +151,9 @@ pub async fn learning(State(a): State<App>, h: HeaderMap) -> Result<Html<String>
         form method="post" action="/api/learning/patterns/propose"{
         small{(say("AI sẽ đối chiếu hai lần phản tư gần nhất và một nguyên tắc của bạn.","AI will compare your last two reflections and one of your principles."))}
         (button(say("Tìm điểm chung với AI","Find patterns with AI")))}
-        form method="post"{(hidden("op","pattern"))
-        @for name in ["id","second"]{label{(say("Chọn một lần phản tư","Select a reflection")) select name=(name){@for (idx,r) in cases.iter().enumerate(){option value=(r.get::<_,Uuid>(0)) selected[idx==usize::from(name=="second")]{(r.get::<_,&str>(1))}}}}}
-        (field("body",say("Điều có vẻ lặp lại","What seems to repeat?")))(field("extra",say("Bạn muốn thử điều gì?","What would you like to try?")))(button(say("Lưu giả thuyết","Save hypothesis")))}
+        @if let Some(other)=other{form method="post"{(hidden("op","pattern"))
+        @for name in ["id","second"]{label{(say("Chọn một lần phản tư","Select a reflection")) select name=(name){@for (idx,r) in cases.iter().enumerate(){option value=(r.get::<_,Uuid>(0)) selected[idx==if name=="second"{other}else{0}]{(r.get::<_,&str>(1))}}}}}
+        (field("body",say("Điều có vẻ lặp lại","What seems to repeat?")))(field("extra",say("Bạn muốn thử điều gì?","What would you like to try?")))(button(say("Lưu giả thuyết","Save hypothesis")))}}@else{p{(learning::same_problem().1)}}
         }@else{p{(say("Cần ít nhất hai lần phản tư về kết quả để so sánh.","Compare at least two completed reflections to identify a pattern."))}}
         @for r in patterns{article{h2{(r.get::<_,&str>(1))}p{(r.get::<_,&str>(2))}small{(r.get::<_,&str>(3))}
         @for (idx,label) in [(4,say("Bằng chứng","Supporting evidence")),(5,say("Phản biện","Counterevidence")),(6,say("Điều chưa rõ","Uncertainty"))]{
@@ -301,7 +305,16 @@ pub async fn commit(tx: &Transaction<'_>, m: Member, f: &Change) -> Result<Uuid>
         where workspace_id=$1
         and design_id=$2
         and status='pending')
-        returning goal_id",&[&w,&id]).await?.ok_or(STALE)?.get(0);
+        returning goal_id",&[&w,&id]).await?;
+ let Some(goal)=goal else{
+   let active=tx.query_opt("select lifecycle_state='active' from designs where workspace_id=$1 and id=$2",&[&w,&id]).await?.ok_or(STALE)?.get(0);
+   return Err(Failure(StatusCode::CONFLICT,if active{
+     say("Hãy hoàn thành ít nhất một hành động và không để hành động nào còn dang dở trước khi ghi kết quả.","Complete at least one action and leave none pending before recording the outcome.")
+   }else{
+     say("Kết quả của thiết kế này đã được ghi nhận.","The outcome of this design is already recorded.")
+   }));
+ };
+ let goal=goal.get(0);
  let (e,o)=observe(tx,m,goal,b).await?;
  tx.execute("insert into outcomes(workspace_id,created_by_user_id,goal_id,problem_id,diagnosis_id,design_id,evidence_id,observation_id,expected_result,actual_result,comparison,id)
         select workspace_id,$2,goal_id,problem_id,diagnosis_id,id,$4,$5,expected_result,$6,$7,$8
@@ -318,11 +331,13 @@ pub async fn commit(tx: &Transaction<'_>, m: Member, f: &Change) -> Result<Uuid>
         select workspace_id,id,$3,goal_id,problem_id
         from r",&[&w,&u,&id,&b,&x()?,&saved,&f.reason]).await?,
  "pattern"=>{
+ let ids=[id,f.second.ok_or(BAD)?];
+ if !learning::distinct(tx,w,&ids).await?{return Err(learning::same_problem())}
  let p:Uuid=tx.query_one("insert into learning_patterns(workspace_id,created_by_user_id,kind,statement,implication,acceptance_state)
         values($1,$2,'recurring_pattern',$3,$4,'accepted')
         returning id",&[&w,&u,&b,&x()?]).await?.get(0);
  saved=p;
- learning::attach(tx,w,p,&[id,f.second.ok_or(BAD)?]).await?;1}
+ learning::attach(tx,w,p,&ids).await?;1}
  "apply"=>{
  saved=id;
  let principle=f.second.ok_or(BAD)?;
