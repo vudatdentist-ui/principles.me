@@ -5,6 +5,8 @@ const MAX: usize = 32000;
 pub struct Draft {
     from: Option<Uuid>,
     principle: Option<Uuid>,
+    space: Option<Uuid>,
+    share: Option<Uuid>,
 }
 
 fn text<'a>(r: &'a Row, k: &str) -> &'a str {
@@ -62,7 +64,7 @@ pub async fn journal(
         @for r in rows { @let id=r.get::<_,Uuid>("id");
         article{time{(text(&r,"stamp")) @if text(&r,"kind")=="error"{(say(" · Nhật ký lỗi"," · Error log"))}}
         p{(text(&r,"body"))} @if !text(&r,"lesson").is_empty(){blockquote{(text(&r,"lesson"))}}
-        div.row{a href=(format!("/principles?from={id}")){(say("Tạo nguyên tắc","Create a principle"))} a href=(format!("/practice?from={id}")){(say("Đưa vào Luyện tập","Take to Practice"))}}
+        div.row{a href=(format!("/today?note={id}")){(say("Phân tích tiếp","Work through this"))} a href=(format!("/principles?from={id}")){(say("Tạo nguyên tắc","Create a principle"))} a href=(format!("/practice?from={id}")){(say("Đưa vào Luyện tập","Take to Practice"))}}
         details{summary{(say("Chỉnh sửa","Edit"))}form method="post" action=(SAVE){(hidden("action","edit"))(version(&r))(entry(text(&r,"body"),text(&r,"lesson"),text(&r,"kind")))}}
         details{summary{(say("Xóa ghi chú","Delete entry"))}form method="post" action=(SAVE){(hidden("action","remove"))(version(&r))button.danger{(say("Xác nhận xóa","Confirm deletion"))}}}
         }}
@@ -95,25 +97,46 @@ pub async fn principles(
 ) -> Result<Html<String>> {
     let m = auth::require(&a, &h).await?;
     let c = a.db().await?;
+    let s = decisions::scope(&**c, m, q.space, false).await?;
+    let org = s.org.is_some();
+    let tabs = decisions::tabs(&**c, m, &s, "/principles").await?;
     let context = source(&c, m, &q).await?;
+    // Sharing copies the person's own wording into a form they send themselves.
+    let shared = match q.share.filter(|_| org) {
+        Some(id) => c
+            .query_opt(
+                "select rule,rationale from principles where workspace_id=$1 and id=$2 and acceptance_state in ('accepted','revised')",
+                &[&m.space, &id],
+            )
+            .await?
+            .map(|r| (r.get::<_, String>(0), r.get::<_, Option<String>>(1).unwrap_or_default()))
+            .unwrap_or_default(),
+        None => Default::default(),
+    };
+    let records = decisions::active_principles(&**c, s.space).await?;
+    let orgs = if org {
+        vec![]
+    } else {
+        decisions::spaces(&**c, m).await?
+    };
     let rules = c
         .query(
             "select id,trigger,rule,rationale,lifecycle_state,xmin::text as version
         from principles
         where workspace_id=$1
         and acceptance_state in ('accepted','revised')
-        order by updated_at desc",
-            &[&m.space],
+        order by lifecycle_state='retired',updated_at desc",
+            &[&s.space],
         )
         .await?;
-    let pending=c.query("select id,trigger,rule,rationale from principles where workspace_id=$1 and acceptance_state='pending' order by created_at desc",&[&m.space]).await?;
+    let pending=c.query("select id,trigger,rule,rationale from principles where workspace_id=$1 and acceptance_state='pending' order by created_at desc",&[&s.space]).await?;
     let history = c
         .query(
             "select principle_id,previous_rule,previous_rationale,reason
         from principle_versions
         where workspace_id=$1
         order by created_at desc",
-            &[&m.space],
+            &[&s.space],
         )
         .await?;
     let decisions = c
@@ -122,21 +145,32 @@ pub async fn principles(
         from decision_entries
         where workspace_id=$1
         order by created_at desc",
-            &[&m.space],
+            &[&s.space],
         )
         .await?;
     Ok(page(
         "/principles",
-        say("Nguyên tắc của tôi", "My principles"),
+        if org {
+            say("Nguyên tắc chung", "Shared principles")
+        } else {
+            say("Nguyên tắc của tôi", "My principles")
+        },
         html! {
-        form method="post" action=(SAVE){(hidden("action","principle"))
-        @if let Some(origin)=q.from{(hidden("origin",origin))blockquote{(context)}}
-        (field("title",say("Nguyên tắc mới","New principle"))) label{(say("Giải thích (tuỳ chọn)","Explanation (optional)")) textarea name="body" maxlength="3000"{}}
-        (button(say("Lưu nguyên tắc","Save principle")))}
+        (tabs)
+        details open[rules.is_empty()||q.from.is_some()||q.share.is_some()]{summary{(say("Thêm nguyên tắc","Add a principle"))}
+        form method="post" action=(SAVE){(hidden("action","principle"))(s.hidden())
+        @if let Some(origin)=q.from.filter(|_|!org){(hidden("origin",origin))blockquote{(context)}}
+        label{(say("Nguyên tắc mới","New principle")) input name="title" required maxlength="1500" value=(shared.0);} label{(say("Giải thích (tuỳ chọn)","Explanation (optional)")) textarea name="body" maxlength="3000"{"\n"(shared.1)}}
+        @if org{small{(if s.manager{say("Mọi thành viên sẽ thấy và dùng nguyên tắc này.","Every member will see and use this principle.")}else{say("Chủ sở hữu hoặc quản trị viên sẽ duyệt trước khi áp dụng.","An owner or administrator approves it before it applies.")})}}
+        (button(if s.manager{say("Lưu nguyên tắc","Save principle")}else{say("Gửi để duyệt","Send for approval")}))}}
         @for candidate in pending{
             article{
-            small{(say("AI đề xuất · Chưa áp dụng","AI suggestion · Not yet applied"))}
+            small{(if org{say("Đang chờ duyệt","Waiting for approval")}else{say("AI đề xuất · Chưa áp dụng","AI suggestion · Not yet applied")})}
             p{(text(&candidate,"trigger"))}h2{(text(&candidate,"rule"))}p{(text(&candidate,"rationale"))}
+            @if org{@if s.manager{form method="post" action=(SAVE){(s.hidden())(record(&candidate))
+                div.row{button name="action" value="approve"{(say("Duyệt","Approve"))}
+                button.secondary name="action" value="reject"{(say("Từ chối","Reject"))}}
+            }}}@else{
             form method="post" action="/api/people/principles/review"{
                 (hidden("principleId",candidate.get::<_,Uuid>(0)))
                 button name="action" value="accept"{(say("Chấp nhận","Accept"))}
@@ -150,31 +184,35 @@ pub async fn principles(
                 (area("rationale",say("Lý do","Rationale"),text(&candidate,"rationale"),1000))
                 (button(say("Lưu thay đổi","Save changes")))
               }
-            }}
+            }}}
         }
         @if !rules.is_empty(){label{(say("Tìm nguyên tắc","Search principles")) input type="search" data-search;}}
         @for r in rules{@let id=r.get::<_,Uuid>("id");@let rule=text(&r,"rule");
         article data-result{
         @if text(&r,"trigger")!=rule{small{(text(&r,"trigger"))}}
         h2{(rule)} p{(text(&r,"rationale"))}
-        @if text(&r,"lifecycle_state")!="retired"{
-        a href=(format!("/practice?principle={id}")){(say("Luyện tập nguyên tắc","Practice this principle"))}
-        details{summary{(say("Áp dụng vào quyết định","Apply to a decision"))}form method="post" action=(SAVE){(hidden("action","decide"))(record(&r))(field("body",say("Tình huống","Scenario")))(field("extra",say("Kết quả mong đợi","Expected outcome")))(button(say("Lưu quyết định","Save decision")))}}
-        }@else{small{(say("Đã ngừng áp dụng","Retired"))}}
-        details{summary{(say("Chỉnh sửa và xem lịch sử","Edit and view history"))}
-        form method="post" action=(SAVE){(hidden("action","revise"))(version(&r))
+        @if let Some(p)=records.iter().find(|p|p.id==id){
+            @if p.used>0{a href=(format!("{}used={id}",if org{format!("/today?space={}&",s.space)}else{"/today?".into()})){(p.record())}}@else{small{(p.record())}}
+            div.row{
+            a href=(format!("{}principle={id}",if org{format!("/today?space={}&",s.space)}else{"/today?".into()})){(say("Áp dụng vào quyết định","Apply to a decision"))}
+            @if !org{a href=(format!("/practice?principle={id}")){(say("Luyện tập nguyên tắc","Practice this principle"))}}
+            }
+        }@else if text(&r,"lifecycle_state")=="retired"{small{(say("Đã ngừng áp dụng","Retired"))}}
+        @if s.manager||history.iter().any(|v|v.get::<_,Uuid>(0)==id){details{summary{(if s.manager{say("Chỉnh sửa và xem lịch sử","Edit and view history")}else{say("Xem lịch sử","View history")})}
+        @if s.manager{form method="post" action=(SAVE){(hidden("action","revise"))(s.hidden())(version(&r))
         label{(say("Nguyên tắc","Principle")) input name="title" maxlength="1500" required value=(rule);}
         label{(say("Giải thích","Explanation")) textarea name="body" maxlength="3000"{"\n"(text(&r,"rationale"))}}
         (field("extra",say("Lý do thay đổi","Reason for change")))
         select name="kind"{@for (v,t) in [("testing",say("Đang thử","Testing")),("trusted",say("Tin dùng","Trusted")),("challenged",say("Cần xem xét","Challenged")),("retired",say("Ngừng áp dụng","Retire"))]{option value=(v) selected[text(&r,"lifecycle_state")==v]{(t)}}}
-        (button(say("Lưu phiên bản","Save revision")))}
+        (button(say("Lưu phiên bản","Save revision")))}}
+        @if !orgs.is_empty(){p{(say("Chia sẻ một bản sao với tổ chức: ","Share a copy with an organization: "))@for (space,name,_) in &orgs{a href=(format!("/principles?space={space}&share={id}")){(name)}" "}}}
         @for v in &history{@if v.get::<_,Uuid>(0)==id{blockquote{(text(v,"previous_rule"))"\n"(text(v,"previous_rationale"))"\n"(text(v,"reason"))}}}
-        }
         }}
-        @if !decisions.is_empty(){h2{(say("Quyết định","Decisions"))}}
+        }}
+        @if !decisions.is_empty(){details{summary{(say("Quyết định ghi trước đây","Earlier decisions"))}
         @for r in decisions{article{small{(text(&r,"principle_rule"))}p{(text(&r,"situation"))}p{(say("Mong đợi · ","Expected · "))(text(&r,"expected"))}
         @if text(&r,"outcome").is_empty(){form method="post" action=(SAVE){(hidden("action","review"))(record(&r))(field("body",say("Kết quả thực tế","Actual outcome")))
-        select name="kind"{option value="followed"{(say("Đã áp dụng","Followed"))}option value="partly"{(say("Một phần","Partly"))}option value="departed"{(say("Đã làm khác","Departed"))}}(button(say("Ghi nhận kết quả","Record outcome")))}}@else{p{(text(&r,"outcome"))" · "(text(&r,"adherence"))}}}}
+        select name="kind"{option value="followed"{(say("Đã áp dụng","Followed"))}option value="partly"{(say("Một phần","Partly"))}option value="departed"{(say("Đã làm khác","Departed"))}}(button(say("Ghi nhận kết quả","Record outcome")))}}@else{p{(text(&r,"outcome"))" · "(text(&r,"adherence"))}}}}}}
         },
     ))
 }
@@ -190,11 +228,16 @@ enum Action {
     Decide,
     Review,
     Case,
+    Approve,
+    Reject,
 }
 
 #[derive(Deserialize)]
 pub struct Edit {
     action: Action,
+    /// Shared principles belong to an organization the person is in.
+    #[serde(default)]
+    space: Option<Uuid>,
     id: Option<Uuid>,
     origin: Option<Uuid>,
     #[serde(default)]
@@ -282,6 +325,7 @@ impl Mutation {
         let mut simple = false;
         let base = Edit {
             action: Action::Note,
+            space: None,
             id: None,
             origin: None,
             kind: String::new(),
@@ -443,14 +487,26 @@ pub async fn write(
         _ => {}
     }
     let m = auth::require(&a, &h).await?;
-    let w = m.space;
     let mut c = a.db().await?;
     let tx = c.transaction().await?;
+    let s = decisions::scope(&*tx, m, f.space, true).await?;
+    let org = s.org.is_some();
+    // Only principles are shared. Every other record stays personal.
+    if org {
+        match f.action {
+            Action::Principle if f.origin.is_none() => {}
+            Action::Revise | Action::Approve | Action::Reject if s.manager => {}
+            _ => return Err(DENIED),
+        }
+    } else if matches!(f.action, Action::Approve | Action::Reject) {
+        return Err(BAD);
+    }
+    let w = s.space;
     let id = || f.id.ok_or(BAD);
     let body = f.body.replace("\r\n", "\n");
     if !matches!(
         f.action,
-        Action::Remove | Action::Principle | Action::Revise
+        Action::Remove | Action::Principle | Action::Revise | Action::Approve | Action::Reject
     ) {
         check(&body, MAX)?;
     }
@@ -509,7 +565,7 @@ pub async fn write(
         Action::Principle => {
             check(&f.title, 1500)?;
             tx.execute("insert into principles(workspace_id,created_by_user_id,trigger,rule,rationale,lifecycle_state,acceptance_state,origin_journal_entry_id,id)
-        values($1,$2,$7,$3,nullif($4,''),'testing','accepted',$5,$6)",&[&w,&m.user,&f.title,&body,&f.origin,&saved,&trigger.as_ref().unwrap_or(&f.title)]).await?
+        values($1,$2,$7,$3,nullif($4,''),case when $8 then 'testing' else 'candidate' end,case when $8 then 'accepted' else 'pending' end,$5,$6)",&[&w,&m.user,&f.title,&body,&f.origin,&saved,&trigger.as_ref().unwrap_or(&f.title),&s.manager]).await?
         }
         Action::Revise => {
             check(&f.title, 1500)?;
@@ -532,6 +588,16 @@ pub async fn write(
         from v
         where p.id=v.principle_id
         and p.workspace_id=v.workspace_id",&[&w,&id,&f.version,&f.title,&body,&f.kind,&f.extra,&trigger]).await?
+        }
+        Action::Approve | Action::Reject => {
+            let approve = matches!(f.action, Action::Approve);
+            tx.execute(
+                "update principles set acceptance_state=case when $3 then 'accepted' else 'rejected' end,
+        lifecycle_state=case when $3 then 'testing' else 'retired' end,updated_at=now()
+        where workspace_id=$1 and id=$2 and acceptance_state='pending'",
+                &[&w, &id()?, &approve],
+            )
+            .await?
         }
         Action::Decide => {
             check(&f.extra, 3000)?;
@@ -565,11 +631,19 @@ pub async fn write(
         }
     };
     one(n)?;
+    let event = match f.action {
+        Action::Principle if s.manager => "principle.added",
+        Action::Principle => "principle.proposed",
+        Action::Approve => "principle.approved",
+        Action::Reject => "principle.rejected",
+        _ => "principle.revised",
+    };
+    decisions::log(&*tx, w, m.user, event, Some(saved)).await?;
     tx.commit().await?;
     Ok(if api {
         Json(json!({"id":saved})).into_response()
     } else {
-        Redirect::to(dest).into_response()
+        Redirect::to(&s.link(dest)).into_response()
     })
 }
 
@@ -699,7 +773,20 @@ pub enum Rehearsal {
     },
 }
 
-struct Pending(Uuid);
+pub struct Pending(Uuid);
+/// One model request per record at a time in the single web process.
+pub fn single(id: Uuid) -> Result<Pending> {
+    if PENDING.lock().map_err(|_| OFFLINE)?.insert(id) {
+        return Ok(Pending(id));
+    }
+    Err(Failure(
+        StatusCode::CONFLICT,
+        say(
+            "AI đang xử lý yêu cầu trước. Hãy đợi một chút.",
+            "AI is still working on the previous request. Wait a moment.",
+        ),
+    ))
+}
 static PENDING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<Uuid>>> =
     std::sync::LazyLock::new(Default::default);
 impl Drop for Pending {

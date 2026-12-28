@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod auth;
+mod decisions;
 mod evolution;
 mod learning;
 mod library;
@@ -158,6 +159,7 @@ async fn prune(app: &App) -> Result<()> {
             "expires_at<now()-interval '1 day'",
         ),
         ("password_reset_tokens", "expires_at<now()-interval '1 day'"),
+        ("organization_invitations", "expires_at<now()"),
     ] {
         let sql = format!(
             "delete from {table} where ctid=any(array(select ctid from {table} where {expired} limit 2000))"
@@ -302,6 +304,8 @@ async fn health(State(app): State<App>) -> Result<axum::Json<Value>> {
         from practice_cases
         where false),(select lesson
         from journal_entries
+        where false),(select d.revision
+        from decisions d,decision_principles,decision_views,organization_invitations
         where false)",
             &[],
         )
@@ -345,6 +349,17 @@ fn router(app: App) -> Router {
         .route("/api/account/export", post(auth::account_api))
         .route("/api/account/delete", post(auth::account_api))
         .route("/account", get(auth::account).post(auth::manage))
+        .route("/today", get(decisions::today).post(decisions::start))
+        .route("/today/{id}", get(decisions::show).post(decisions::step))
+        .route("/today/{id}/review.ics", get(decisions::calendar))
+        .route(
+            "/api/decisions",
+            get(decisions::index).post(decisions::start),
+        )
+        .route(
+            "/api/decisions/{id}",
+            get(decisions::detail).post(decisions::step),
+        )
         .route("/knowledge", get(library::home))
         .route("/ask", get(library::home))
         .route("/api/ask", post(library::ask))
@@ -462,6 +477,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             hourly.tick().await;
             if prune(&maintenance).await.is_err() {
                 eprintln!("expired row cleanup failed");
+            }
+            if decisions::remind(&maintenance).await.is_err() {
+                eprintln!("review reminders failed");
             }
         }
     });

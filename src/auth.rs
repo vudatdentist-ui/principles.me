@@ -10,7 +10,7 @@ pub const INVALID: Failure = Failure(
     StatusCode::BAD_REQUEST,
     "Email, mật khẩu hoặc mã xác nhận không hợp lệ.",
 );
-fn digest(s: &str) -> String {
+pub fn digest(s: &str) -> String {
     format!("{:x}", Sha256::digest(s.as_bytes()))
 }
 
@@ -89,7 +89,7 @@ fn client(h: &HeaderMap) -> String {
     }
 }
 
-async fn password(raw: String, previous: Option<String>) -> Result<String> {
+pub async fn password(raw: String, previous: Option<String>) -> Result<String> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
     if raw.is_empty() || raw.len() > 1024 {
         return Err(INVALID);
@@ -164,7 +164,7 @@ async fn session(tx: &Transaction<'_>, a: &App, user: Uuid, age: u32) -> Result<
             &[&user, &digest(&raw), &(age as i32)],
         )
         .await?)?;
-    let mut r = Redirect::to("/knowledge").into_response();
+    let mut r = Redirect::to("/today").into_response();
     set(&mut r, a, LOGIN, &raw, age)?;
     Ok(r)
 }
@@ -250,7 +250,7 @@ pub async fn home(
         _ => {}
     }
     if q.token.is_empty() && current(&a, &h).await?.is_some() {
-        return Ok(Redirect::to("/knowledge").into_response());
+        return Ok(Redirect::to("/today").into_response());
     }
     let (action, title) = match q.mode.as_str() {
         "signup" if open() => ("signup", say("Tạo tài khoản", "Create account")),
@@ -276,6 +276,17 @@ pub async fn home(
  } @else{a href="/"{(say("Trở lại đăng nhập","Back to sign in"))}}
  }
  }).into_response())
+}
+
+pub async fn mail(a: &App, to: &str, subject: &str, text: &str) -> Result<()> {
+    a.http
+        .post("https://api.brevo.com/v3/smtp/email")
+        .header("api-key", setting("BREVO_API_KEY")?)
+        .json(&json!({"sender":{"email":setting("BREVO_SENDER_EMAIL")?,"name":"Principles"},"to":[{"email":to}],"subject":subject,"textContent":text}))
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(())
 }
 
 async fn send(a: &App, email: &str, reset: bool) -> Result<Response> {
@@ -328,7 +339,7 @@ async fn send(a: &App, email: &str, reset: bool) -> Result<Response> {
                 ),
             )
         };
-        a.http.post("https://api.brevo.com/v3/smtp/email").header("api-key",setting("BREVO_API_KEY")?).json(&json!({"sender":{"email":setting("BREVO_SENDER_EMAIL")?,"name":"Principles"},"to":[{"email":email}],"subject":subject,"textContent":body})).send().await?.error_for_status()?;
+        mail(a, email, &subject, &body).await?;
     }
     Ok(views::notice(say(
         "Nếu tài khoản phù hợp, bạn sẽ nhận được email hướng dẫn.",
@@ -378,6 +389,13 @@ pub async fn submit(
         result.headers_mut().insert("set-cookie", cookie);
     }
     Ok(result)
+}
+
+pub fn plausible(email: &str) -> bool {
+    email.len() <= 254
+        && email.split('@').count() == 2
+        && !email.split('@').any(str::is_empty)
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 async fn authenticate(a: App, h: HeaderMap, action: String, q: Login) -> Result<Response> {
@@ -461,11 +479,7 @@ async fn authenticate(a: App, h: HeaderMap, action: String, q: Login) -> Result<
         ))
         .into_response());
     }
-    if email.len() > 254
-        || email.split('@').count() != 2
-        || email.split('@').any(str::is_empty)
-        || email.chars().any(char::is_whitespace)
-    {
+    if !plausible(&email) {
         return Err(BAD);
     }
     if action == "signin" {
@@ -787,6 +801,8 @@ pub async fn manage(State(a): State<App>, h: HeaderMap, Form(q): Form<Manage>) -
             "practice_cases",
             "practice_turns",
             "decision_entries",
+            "decisions",
+            "decision_principles",
             "principles",
             "principle_versions",
             "principle_evidence",
@@ -855,6 +871,11 @@ pub async fn manage(State(a): State<App>, h: HeaderMap, Form(q): Form<Manage>) -
         tx.execute(&format!("delete from {table} where user_id=$1"), &[&m.user])
             .await?;
     }
+    tx.execute(
+        "delete from organization_invitations where email_normalized=(select email_normalized from users where id=$1)",
+        &[&m.user],
+    )
+    .await?;
     tx.execute("update users
         set email=$2,email_normalized=$2,password_hash='disabled',status='disabled',pmail_subject=null,email_verified_at=null
         where id=$1",&[&m.user,&format!("{}@deleted.invalid",Uuid::new_v4())]).await?;

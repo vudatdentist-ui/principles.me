@@ -20,18 +20,17 @@ pub fn say(vi: &'static str, en: &'static str) -> &'static str {
 
 pub fn shell(active: &str, content: Markup) -> Html<String> {
     let nav = [
+        ("/today", say("Hôm nay", "Today")),
+        ("/principles", say("Nguyên tắc", "Principles")),
         ("/knowledge", say("Thư viện", "Library")),
-        ("/reflection", say("Phản tư", "Reflection")),
-        ("/principles", say("Nguyên tắc của tôi", "My principles")),
-        ("/practice", say("Luyện tập", "Practice")),
     ];
     Html(html!{(maud::DOCTYPE) html lang=(say("vi","en")){
  head{meta charset="utf-8";meta name="viewport" content="width=device-width, initial-scale=1";title{"Principles"} link rel="stylesheet" href=(STYLE_URL.as_str());script defer src=(SCRIPT_URL.as_str()){}}
  body{
  @if !active.is_empty(){
  a.skip href="#main"{(say("Đến nội dung","Skip to content"))}
- header{a.logo href="/knowledge"{"Principles"} nav{@for (url,label) in nav {a.current[active==url] href=(url){(label)}}}
- details.menu{summary{(say("Cá nhân","Personal"))} div{button.secondary type="button" data-language{(say("English","Tiếng Việt"))}@for (url,label) in [("/me",say("Mục tiêu","Goals")),("/learning",say("Học hỏi","Learning")),("/organization",say("Tổ chức","Organization")),("/account",say("Tài khoản","Account"))] {a href=(url){(label)}} form method="post" action="/api/auth/signout"{button{(say("Đăng xuất","Sign out"))}}}}
+ header{a.logo href="/today"{"Principles"} nav{@for (url,label) in nav {a.current[active==url] href=(url){(label)}}}
+ details.menu{summary{(say("Cá nhân","Personal"))} div{button.secondary type="button" data-language{(say("English","Tiếng Việt"))}@for (url,label) in [("/organization",say("Tổ chức","Organization")),("/reflection",say("Phản tư","Reflection")),("/me",say("Mục tiêu","Goals")),("/learning",say("Học hỏi","Learning")),("/practice",say("Luyện tập","Practice")),("/account",say("Tài khoản","Account"))] {a href=(url){(label)}} form method="post" action="/api/auth/signout"{button{(say("Đăng xuất","Sign out"))}}}}
  }
  }
  @if active.is_empty(){button.lang type="button" data-language{(say("English","Tiếng Việt"))}}
