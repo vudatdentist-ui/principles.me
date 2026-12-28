@@ -11,12 +11,14 @@ window.addEventListener('pageshow', () => {
 });
 for (const form of document.forms) {
   form.addEventListener("submit", event => {
-    if (event.submitter?.hasAttribute("name")) return;
     const button = event.submitter;
-    if (!button) return;
-    button.dataset.label = button.textContent;
-    button.disabled = true;
-    button.textContent = document.documentElement.lang === "en" ? "Working…" : "Đang xử lý…";
+    if (!button || button.hasAttribute("name") && !("busy" in button.dataset)) return;
+    // Wait until the browser has read the form, or the button's own value is lost.
+    setTimeout(() => {
+      button.dataset.label = button.textContent;
+      button.disabled = true;
+      button.textContent = document.documentElement.lang === "en" ? "Working…" : "Đang xử lý…";
+    });
   });
 }
 window.addEventListener("pageshow", () => {

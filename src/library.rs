@@ -478,6 +478,24 @@ async fn sources(
     Ok((book_sources(&data)?, external))
 }
 
+/// The passages closest to a situation, for guidance that cites the library.
+pub async fn passages(a: &App, m: Member, text: &str) -> Result<Vec<Value>> {
+    let (refs, _) = sources(a, m, text, None).await?;
+    Ok(refs
+        .iter()
+        .take(4)
+        .map(|r| {
+            let text: String = r["text"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .take(1200)
+                .collect();
+            json!({"title":r["citationLabel"],"page":r["page"],"text":text})
+        })
+        .collect())
+}
+
 fn book_sources(data: &Value) -> Result<Vec<Value>> {
     let mut refs = Vec::new();
     for hit in data["results"].as_array().ok_or(OFFLINE)?.iter().take(8) {

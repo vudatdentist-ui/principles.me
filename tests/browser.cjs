@@ -125,7 +125,8 @@ async function main(){
  await go('/');assert.equal(await page.locator('html').getAttribute('lang'),'en');
  await click('Tiếng Việt');
  await page.getByRole('heading',{name:'Đăng nhập'}).waitFor();
- await page.fill('[name=email]',a.email);await page.fill('[name=password]',password);await click('Đăng nhập');await page.waitForURL(base+'/knowledge');await shot('library');
+ await page.fill('[name=email]',a.email);await page.fill('[name=password]',password);await click('Đăng nhập');await page.waitForURL(base+'/today');await go('/knowledge');await shot('library');
+ const join=async(p,org)=>post(p,'/organization',{op:'accept',id:sql("select id from organization_invitations where workspace_id='"+org+"'")});
  const other=await login(b),outsider=await login(c);
  console.log('PASS Node scrypt, browser sign-in, Rust session');
  const wb='/api/workbench';
@@ -223,7 +224,7 @@ async function main(){
  const orgPath='/organization',play='/api/team-practice';
  await post(page,orgPath,{op:'create',body:'Học nhóm',extra:'Đọc sách'});
  const org=sql("select id from workspaces where kind='organization' and created_by_user_id='"+a.user+"'");
- await post(page,orgPath,{op:'invite',org,body:b.email});
+ await post(page,orgPath,{op:'invite',org,body:b.email});await join(other,org);
  await post(other,orgPath,{op:'role',org,body:'Quản lý'},403);
  await post(outsider,orgPath,{op:'issue',org,body:'Sai'},403);
  await post(page,orgPath,{op:'role',org,body:'Điều phối'});
@@ -504,7 +505,7 @@ async function main(){
  await post(owner,orgPath,{op:'create',body:'Tạm thời',extra:'Thử'});
  const temp=sql("select id from workspaces where kind='organization' and created_by_user_id='"+d.user+"'");
  const role2=who=>sql("select coalesce(max(role),'none') from workspace_memberships where workspace_id='"+temp+"' and user_id='"+who.user+"'");
- await post(owner,orgPath,{op:'invite',org:temp,body:e.email});
+ await post(owner,orgPath,{op:'invite',org:temp,body:e.email});await join(member,temp);
  await post(member,orgPath,{op:'issue',org:temp,body:'Vấn đề chung',extra:'Thực tế',why:'Mâu thuẫn'});
  await post(owner,orgPath,{op:'evidence',org:temp,person:e.user,body:'Bối cảnh',extra:'Quan sát',why:'Có'});
  for(const op of ['remove','transfer','dissolve'])await post(member,orgPath,{op,org:temp,person:d.user,body:'Tạm thời'},403);
@@ -523,7 +524,7 @@ async function main(){
  assert(!(await (await member.request.get(base+orgPath)).text()).includes('Vấn đề chung'));
  const page2=await (await owner.request.get(base+orgPath)).text();
  assert(page2.includes('Vấn đề chung')&&!page2.includes(e.email));
- await post(owner,orgPath,{op:'invite',org:temp,body:e.email});
+ await post(owner,orgPath,{op:'invite',org:temp,body:e.email});await join(member,temp);
  await post(owner,orgPath,{op:'remove',org:temp,person:e.user,body:''});
  assert.equal(role2(e),'none');
  await post(owner,'/account',{action:'delete',password,confirm:'DELETE'},409);
