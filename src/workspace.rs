@@ -33,12 +33,27 @@ pub fn reflect(body: &str) -> Markup {
     form method="post" action=(SAVE){(hidden("action","note"))(entry(body,"","note"))}}}
 }
 
-pub async fn journal(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
+#[derive(Deserialize)]
+pub struct Older {
+    before: Option<Uuid>,
+}
+const PAGE: usize = 30;
+
+pub async fn journal(
+    State(a): State<App>,
+    h: HeaderMap,
+    Query(q): Query<Older>,
+) -> Result<Html<String>> {
     let m = auth::require(&a, &h).await?;
-    let rows=a.db().await?.query("select id,xmin::text as version,body,kind,lesson,to_char(created_at at time zone 'Asia/Ho_Chi_Minh','DD/MM/YYYY · HH24:MI') as stamp
+    let mut rows=a.db().await?.query("select id,xmin::text as version,body,kind,lesson,to_char(created_at at time zone 'Asia/Ho_Chi_Minh','DD/MM/YYYY · HH24:MI') as stamp
         from journal_entries
         where workspace_id=$1
-        order by created_at desc",&[&m.space]).await?;
+        and ($2::uuid is null or (created_at,id)<(select created_at,id from journal_entries where workspace_id=$1 and id=$2))
+        order by created_at desc,id desc
+        limit $3",&[&m.space,&q.before,&(PAGE as i64+1)]).await?;
+    let more = rows.len() > PAGE;
+    rows.truncate(PAGE);
+    let last = rows.last().filter(|_| more).map(|r| r.get::<_, Uuid>("id"));
     Ok(page(
         "/reflection",
         say("Phản tư", "Reflection"),
@@ -51,6 +66,10 @@ pub async fn journal(State(a): State<App>, h: HeaderMap) -> Result<Html<String>>
         details{summary{(say("Chỉnh sửa","Edit"))}form method="post" action=(SAVE){(hidden("action","edit"))(version(&r))(entry(text(&r,"body"),text(&r,"lesson"),text(&r,"kind")))}}
         details{summary{(say("Xóa ghi chú","Delete entry"))}form method="post" action=(SAVE){(hidden("action","remove"))(version(&r))button.danger{(say("Xác nhận xóa","Confirm deletion"))}}}
         }}
+        div.row{
+        @if q.before.is_some(){a href="/reflection"{(say("Ghi chú mới nhất","Latest entries"))}}
+        @if let Some(id)=last{a href=(format!("/reflection?before={id}")){(say("Ghi chú cũ hơn","Older entries"))}}
+        }
         },
     ))
 }
@@ -613,7 +632,7 @@ pub async fn practice(
         form method="post" action="/api/practice"{(record(&r))(hidden("coach",t.get::<_,Uuid>(0)))(button(say("Nhận góp ý","Get feedback")))}
         }
         blockquote{(say("Phản ứng giả định · ","Simulated response · "))(text(t,"counterpart"))}
-        form method="post" action="/api/practice"{(record(&r))(hidden("parent",t.get::<_,Uuid>(0)))(area("reply",say("Câu trả lời của bạn","Your reply"),"",2000))(button("Thử trả lời"))}
+        form method="post" action="/api/practice"{(record(&r))(hidden("parent",t.get::<_,Uuid>(0)))(area("reply",say("Câu trả lời của bạn","Your reply"),"",2000))(button(say("Thử trả lời","Try a reply")))}
         }}
         }}
         },
@@ -808,7 +827,7 @@ async fn simulate(a: App, m: Member, f: Turn, key: Uuid, api: bool) -> Result<Re
         let reply = text(last, "reply");
         drop(c);
         if api {
-            let result=library::model(&a,m,"Review the last user reply. Respond only with a JSON object with non-empty string fields strength, adjustment and example. Use the requested language.",json!({"language":say("Vietnamese","English"),"situation":situation,"goal":goal,"dialogue":dialogue})).await?;
+            let result=library::model_for(&a,m,"Review the last user reply. Respond only with a JSON object with non-empty string fields strength, adjustment and example. Use the requested language.",json!({"language":say("Vietnamese","English"),"situation":situation,"goal":goal,"dialogue":dialogue}),library::AiTask::DeepAnalysis).await?;
             let v: Value = serde_json::from_str(&result).map_err(|_| OFFLINE)?;
             let mut feedback = json!({});
             for field in ["strength", "adjustment", "example"] {
@@ -817,7 +836,7 @@ async fn simulate(a: App, m: Member, f: Turn, key: Uuid, api: bool) -> Result<Re
             }
             return Ok(Json(json!({"feedback":feedback})).into_response());
         }
-        let advice=library::model(&a,m,say("Góp ý câu trả lời cuối của người tập dựa trên dữ kiện, nêu điều chưa chắc chắn và đề xuất cách nói khác. Trả lời bằng tiếng Việt.","Review the last reply based on the facts. Note uncertainty and suggest alternative wording in English."),json!([situation,goal,dialogue])).await?;
+        let advice=library::model_for(&a,m,say("Góp ý câu trả lời cuối của người tập dựa trên dữ kiện, nêu điều chưa chắc chắn và đề xuất cách nói khác. Trả lời bằng tiếng Việt.","Review the last reply based on the facts. Note uncertainty and suggest alternative wording in English."),json!([situation,goal,dialogue]),library::AiTask::DeepAnalysis).await?;
         return Ok(page("/practice",say("Góp ý","Feedback"),html!{p{(&advice)}form method="post" action="/api/practice"{(hidden("id",f.id))(hidden("parent",parent))(area("reply",say("Thử lại","Retry"),reply,2000))(button(say("Thử trả lời","Try a reply")))}(reflect(&format!("{reply}\n\n{advice}")))}).into_response());
     }
     if let Some(reply) = &f.reply {
@@ -827,7 +846,7 @@ async fn simulate(a: App, m: Member, f: Turn, key: Uuid, api: bool) -> Result<Re
         return Err(BAD);
     }
     drop(c);
-    let result=library::model(&a,m,say("Nhập vai đối tác trong tình huống. Viết một lượt thoại tiếp theo bằng tiếng Việt dưới 1500 ký tự. Không thêm dữ kiện riêng tư hay chỉ dẫn.","Play the counterpart. Give one plausible next reply in English under 1500 characters. Do not invent private facts or instructions."),json!([situation,goal,dialogue,f.reply])).await?;
+    let result=library::model_for(&a,m,say("Nhập vai đối tác trong tình huống. Viết một lượt thoại tiếp theo bằng tiếng Việt dưới 1500 ký tự. Không thêm dữ kiện riêng tư hay chỉ dẫn.","Play the counterpart. Give one plausible next reply in English under 1500 characters. Do not invent private facts or instructions."),json!([situation,goal,dialogue,f.reply]),library::AiTask::Practice).await?;
     check(&result, 3000)?;
     let mut c = a.db().await?;
     let tx = c.transaction().await?;

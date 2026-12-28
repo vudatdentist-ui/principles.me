@@ -1,9 +1,20 @@
 use super::*;
+use tokio_postgres::Transaction;
 fn optional(name: &str, label: &str, max: usize) -> Markup {
     html! {label{(label) input name=(name) maxlength=(max);}}
 }
 fn form(w: Uuid, op: &str, label: &str, content: Markup) -> Markup {
     html! {details{summary{(label)}form method="post" action="/organization"{(hidden("org",w))(hidden("op",op))(content)(button(say("Lưu","Save")))}}}
+}
+
+fn departure() -> &'static str {
+    say(
+        "Vấn đề, bất đồng và ghi nhận đã viết được giữ lại dưới danh tính ẩn. Phân công, buổi luyện tập chung và ghi nhận về người này sẽ bị xóa.",
+        "Issues, disagreements and evidence they wrote stay under an anonymous identity. Their assignments, shared practice and evidence about them are deleted.",
+    )
+}
+fn confirm(w: Uuid, op: &str, label: &str, note: &str, content: Markup) -> Markup {
+    html! {details{summary{(label)}form method="post" action="/organization"{(hidden("org",w))(hidden("op",op))small{(note)}(content)button.danger{(label)}}}}
 }
 
 fn turn(rev: i16, first: bool) -> bool {
@@ -105,7 +116,13 @@ pub async fn view(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
             .await?;
         sections.push(html!{article{h2{(org.get::<_,&str>(1))}p{(org.get::<_,Option<&str>>(2).unwrap_or_default())}
  details{summary{(say("Thành viên và phân công","Members and assignments"))}
- @for p in &people{p{(p.get::<_,&str>(1))" · "(p.get::<_,&str>(2))}}
+ @for p in &people{@let person=p.get::<_,Uuid>(0);p{(p.get::<_,&str>(1))" · "(p.get::<_,&str>(2))}
+ @if owner && person!=u{
+ (confirm(w,"transfer",say("Chuyển quyền sở hữu","Transfer ownership"),say("Người này trở thành chủ sở hữu, còn bạn trở thành thành viên.","This person becomes the owner and you become a member."),hidden("person",person)))
+ (confirm(w,"remove",say("Xóa khỏi tổ chức","Remove from organization"),departure(),hidden("person",person)))
+ }}
+ @if !owner{(confirm(w,"leave",say("Rời tổ chức","Leave organization"),departure(),html!{}))}
+ @else if people.len()==1{(confirm(w,"dissolve",say("Xóa tổ chức","Delete organization"),say("Mọi dữ liệu của tổ chức sẽ mất vĩnh viễn. Nhập đúng tên tổ chức để xác nhận.","All organization data will be erased permanently. Type the organization name to confirm."),field("body",say("Tên tổ chức","Organization name"))))}
  @if owner{
  (form(w,"invite",say("Thêm thành viên","Add member"),field("body","Email")))
  (form(w,"role",say("Tạo vai trò","Create a role"),html!{(field("body",say("Tên vai trò","Role name")))(optional("extra",say("Mục đích","Purpose"),1200))(optional("why",say("Phạm vi quyết định","Decision scope"),1200))}))
@@ -325,6 +342,148 @@ pub async fn change(State(a): State<App>, h: HeaderMap, Form(f): Form<Org>) -> R
     Ok(Redirect::to("/organization"))
 }
 
+/// Membership changes run one at a time per organization. Lock the workspace,
+/// then the actor, then the other person.
+async fn govern(tx: &Transaction<'_>, u: Uuid, f: &Org) -> Result<()> {
+    let w = f.org.ok_or(DENIED)?;
+    let name: String = tx
+        .query_opt(
+            "select name from workspaces where id=$1 and kind='organization' for no key update",
+            &[&w],
+        )
+        .await?
+        .ok_or(DENIED)?
+        .get(0);
+    let owner: bool = tx
+        .query_opt(
+            "select role='owner' from workspace_memberships where workspace_id=$1 and user_id=$2 for update",
+            &[&w, &u],
+        )
+        .await?
+        .ok_or(DENIED)?
+        .get(0);
+    if f.op == "leave" {
+        if owner {
+            return Err(Failure(
+                StatusCode::CONFLICT,
+                say(
+                    "Hãy chuyển quyền sở hữu trước khi rời tổ chức.",
+                    "Transfer ownership before leaving.",
+                ),
+            ));
+        }
+        return depart(tx, w, u).await;
+    }
+    if !owner {
+        return Err(DENIED);
+    }
+    if f.op == "dissolve" {
+        if f.body.trim() != name.trim() {
+            return Err(BAD);
+        }
+        if tx
+            .query_opt(
+                "select 1 from workspace_memberships m join users p on p.id=m.user_id
+        where m.workspace_id=$1 and m.user_id<>$2 and p.status='active' limit 1",
+                &[&w, &u],
+            )
+            .await?
+            .is_some()
+        {
+            return Err(Failure(
+                StatusCode::CONFLICT,
+                say(
+                    "Tổ chức vẫn còn thành viên khác.",
+                    "The organization still has other members.",
+                ),
+            ));
+        }
+        // Records reference memberships, so remove them before the memberships.
+        tx.execute(
+            "delete from organization_profiles where workspace_id=$1",
+            &[&w],
+        )
+        .await?;
+        return one(tx
+            .execute("delete from workspaces where id=$1", &[&w])
+            .await?);
+    }
+    let person = f.person.filter(|p| *p != u).ok_or(BAD)?;
+    // The share lock keeps a concurrent account deletion from leaving no active owner.
+    tx.query_opt(
+        "select 1 from workspace_memberships m join users p on p.id=m.user_id
+        where m.workspace_id=$1 and m.user_id=$2 and p.status='active' for update of m for share of p",
+        &[&w, &person],
+    )
+    .await?
+    .ok_or(STALE)?;
+    if f.op == "remove" {
+        return depart(tx, w, person).await;
+    }
+    one(tx
+        .execute(
+            "update workspace_memberships set role='owner' where workspace_id=$1 and user_id=$2",
+            &[&w, &person],
+        )
+        .await?)?;
+    one(tx
+        .execute(
+            "update workspace_memberships set role='member' where workspace_id=$1 and user_id=$2",
+            &[&w, &u],
+        )
+        .await?)
+}
+
+/// Shared records require a member as author. Hand them to a disabled anonymous
+/// identity, as account deletion does, then drop the membership.
+async fn depart(tx: &Transaction<'_>, w: Uuid, person: Uuid) -> Result<()> {
+    let columns = [
+        ("organization_issues", "created_by_user_id"),
+        ("organization_issues", "resolved_by_user_id"),
+        ("organization_disagreements", "raised_by_user_id"),
+        ("organization_disagreements", "resolved_by_user_id"),
+        ("organization_context_evidence", "created_by_user_id"),
+    ];
+    let mut authored = false;
+    for (table, column) in columns {
+        authored |= tx
+            .query_opt(
+                &format!("select 1 from {table} where workspace_id=$1 and {column}=$2 limit 1"),
+                &[&w, &person],
+            )
+            .await?
+            .is_some();
+    }
+    if authored {
+        let ghost: Uuid = tx
+            .query_one(
+                "insert into users(email,email_normalized,password_hash,status)
+        values($1,$1,'disabled','disabled') returning id",
+                &[&format!("{}@deleted.invalid", Uuid::new_v4())],
+            )
+            .await?
+            .get(0);
+        tx.execute(
+            "insert into workspace_memberships(workspace_id,user_id,role) values($1,$2,'member')",
+            &[&w, &ghost],
+        )
+        .await?;
+        for (table, column) in columns {
+            tx.execute(
+                &format!("update {table} set {column}=$3 where workspace_id=$1 and {column}=$2"),
+                &[&w, &person, &ghost],
+            )
+            .await?;
+        }
+    }
+    one(tx
+        .execute(
+            "delete from workspace_memberships where workspace_id=$1 and user_id=$2",
+            &[&w, &person],
+        )
+        .await?)
+}
+
 async fn save(a: &App, u: Uuid, f: Org) -> Result<()> {
     let max = if matches!(f.op.as_str(), "role" | "team" | "create" | "duty") {
         1200
@@ -341,6 +500,11 @@ async fn save(a: &App, u: Uuid, f: Org) -> Result<()> {
     let mut c = a.db().await?;
     let tx = c.transaction().await?;
     let b = f.body.trim();
+    if matches!(f.op.as_str(), "transfer" | "leave" | "remove" | "dissolve") {
+        govern(&tx, u, &f).await?;
+        tx.commit().await?;
+        return Ok(());
+    }
     if !matches!(f.op.as_str(), "join" | "assign") {
         check(b, 4000)?;
     }

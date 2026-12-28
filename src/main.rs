@@ -11,7 +11,8 @@ mod views;
 mod workspace;
 
 use axum::{
-    Form, Json, Router,
+    Json, Router,
+    body::{Body, Bytes},
     extract::{DefaultBodyLimit, FromRequest, Query, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
@@ -144,6 +145,28 @@ async fn quota(app: &App, scope: &str, action: &str, seconds: i32, max: i32) -> 
     }
 }
 
+/// Remove expired operational rows in small batches. Personal records are never touched.
+async fn prune(app: &App) -> Result<()> {
+    for (table, expired) in [
+        ("rate_limit_buckets", "window_start<now()-interval '2 days'"),
+        (
+            "sessions",
+            "expires_at<now()-interval '7 days' or revoked_at<now()-interval '7 days'",
+        ),
+        (
+            "email_verification_tokens",
+            "expires_at<now()-interval '1 day'",
+        ),
+        ("password_reset_tokens", "expires_at<now()-interval '1 day'"),
+    ] {
+        let sql = format!(
+            "delete from {table} where ctid=any(array(select ctid from {table} where {expired} limit 2000))"
+        );
+        while app.db().await?.execute(&sql, &[]).await? == 2000 {}
+    }
+    Ok(())
+}
+
 fn check(s: &str, max: usize) -> Result<&str> {
     if s.trim().is_empty() || s.contains('\0') || s.chars().count() > max {
         return Err(BAD);
@@ -153,6 +176,31 @@ fn check(s: &str, max: usize) -> Result<&str> {
 
 fn one(n: u64) -> Result<()> {
     if n == 1 { Ok(()) } else { Err(STALE) }
+}
+
+/// Browsers submit each textarea line break as CRLF but count it once against
+/// maxlength. Restore the single newline before any length check.
+struct Form<T>(T);
+impl<T, S> FromRequest<S> for Form<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = Failure;
+    async fn from_request(req: Request, state: &S) -> Result<Self> {
+        let (parts, body) = req.into_parts();
+        let raw = Bytes::from_request(Request::from_parts(parts.clone(), body), state)
+            .await
+            .map_err(|_| BAD)?;
+        let text = std::str::from_utf8(&raw)
+            .map_err(|_| BAD)?
+            .replace("%0D%0A", "%0A")
+            .replace("%0d%0a", "%0A");
+        axum::Form::from_request(Request::from_parts(parts, Body::from(text)), state)
+            .await
+            .map(|f| Self(f.0))
+            .map_err(|_| BAD)
+    }
 }
 
 enum Payload<F, J = F> {
@@ -222,6 +270,12 @@ async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     res.headers_mut()
         .entry("cache-control")
         .or_insert(HeaderValue::from_static("no-store"));
+    if app.origin.starts_with("https:") {
+        res.headers_mut().insert(
+            "strict-transport-security",
+            HeaderValue::from_static("max-age=31536000"),
+        );
+    }
     for (key, value) in [
         ("referrer-policy", "same-origin"),
         ("x-content-type-options", "nosniff"),
@@ -401,6 +455,16 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         origin,
         http: builder.build()?,
     };
+    let maintenance = app.clone();
+    tokio::spawn(async move {
+        let mut hourly = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            hourly.tick().await;
+            if prune(&maintenance).await.is_err() {
+                eprintln!("expired row cleanup failed");
+            }
+        }
+    });
     let listener = tokio::net::TcpListener::bind((
         "127.0.0.1",
         env::var("PORT").unwrap_or("3848".into()).parse::<u16>()?,
