@@ -161,9 +161,9 @@ async function main(){
   const citation=page.locator('p.answer button').filter({hasText:'[2]'});
  await citation.click();
  const opened=page.locator('.sources details[open]');
- assert.match(await opened.locator('summary').innerText(),/Chapter 69 · Polytopia/);
+ assert.match(await opened.locator('summary').innerText(),/Chapter 69, Polytopia/);
  assert.equal(await opened.locator('blockquote').innerText(),'Bằng chứng thứ hai.');
- assert.equal(await opened.locator('small').innerText(),'OEBPS/part0138.xhtml');
+ assert.equal(await opened.locator('.muted').innerText(),'OEBPS/part0138.xhtml');
  assert.equal(await page.locator('.answer b').count(),0);
  await page.getByText('Đưa vào Phản tư',{exact:true}).click();
  assert((await page.inputValue('[name=body]')).includes('[2] Sách thử · Chapter 69 · Polytopia'));
@@ -315,7 +315,7 @@ async function main(){
  await api(page,'learning/principles/revise',revision,409);
  assert.deepEqual((await get(client,'learning/state')).patterns,[]);
  await go('/learning');
- await click('Tìm điểm chung với AI');
+ await click('Nhờ AI so hai phản tư gần nhất với một nguyên tắc');
  await page.waitForURL(base+'/api/learning/patterns/propose');
  await click('Lưu giả thuyết');
  await page.waitForURL(base+'/learning');
@@ -379,7 +379,7 @@ async function main(){
  await click('Đề xuất nguyên tắc từ phản tư');
  await page.waitForURL(base+'/principles');
  await click('Bỏ đề xuất');
- await page.getByText('AI đề xuất · Chưa áp dụng',{exact:true}).waitFor({state:'detached'});
+ await page.getByText('AI đề xuất, chưa áp dụng',{exact:true}).waitFor({state:'detached'});
  assert.equal(sql("select count(*) from principles where workspace_id='"+a.space+"' and acceptance_state='rejected'"),'1');
  const organization=(name,data,p=page,status=201)=>api(p,'organization/'+name,{organizationHandle:handle,...data},status);
  await organization('roles',{name:'Other'},client,403);

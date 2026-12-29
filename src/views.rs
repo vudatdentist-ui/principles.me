@@ -40,10 +40,32 @@ pub fn shell(active: &str, content: Markup) -> Html<String> {
 }
 
 pub fn page(active: &str, title: &str, body: Markup) -> Html<String> {
-    shell(
-        active,
-        html! {main id="main" tabindex="-1" {h1{(title)} (body)}},
-    )
+    bare(active, html! {h1{(title)} (body)})
+}
+
+/// The navigation already names this page, so its title is only for screen readers.
+pub fn quiet(active: &str, title: &str, body: Markup) -> Html<String> {
+    bare(active, html! {h1.sr{(title)} (body)})
+}
+
+pub fn bare(active: &str, body: Markup) -> Html<String> {
+    shell(active, html! {main id="main" tabindex="-1" {(body)}})
+}
+
+/// One entry of a record. The label shares a line with its text at the same size.
+pub fn line(label: &str, text: impl maud::Render) -> Markup {
+    html! {div.line{b{(label)} div{(text)}}}
+}
+
+/// The same for lists and forms, which need the full width on a phone.
+pub fn group(label: &str, content: Markup) -> Markup {
+    html! {div.line.wide{b{(label)} div{(content)}}}
+}
+
+/// A title and its text read as one paragraph.
+pub fn lead(before: &str, title: &str, text: &str) -> Markup {
+    let stop = title.ends_with(char::is_alphanumeric) && !text.is_empty();
+    html! {div.lead{@if !before.is_empty(){(before)": "}h2{(title)@if stop{"."}}@if !text.is_empty(){" "(text)}}}
 }
 
 pub fn notice(msg: &str) -> Html<String> {

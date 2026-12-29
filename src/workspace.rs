@@ -47,7 +47,7 @@ pub async fn journal(
     Query(q): Query<Older>,
 ) -> Result<Html<String>> {
     let m = auth::require(&a, &h).await?;
-    let mut rows=a.db().await?.query("select id,xmin::text as version,body,kind,lesson,to_char(created_at at time zone 'Asia/Ho_Chi_Minh','DD/MM/YYYY · HH24:MI') as stamp
+    let mut rows=a.db().await?.query("select id,xmin::text as version,body,kind,lesson,to_char(created_at at time zone 'Asia/Ho_Chi_Minh','DD/MM/YYYY, HH24:MI') as stamp
         from journal_entries
         where workspace_id=$1
         and ($2::uuid is null or (created_at,id)<(select created_at,id from journal_entries where workspace_id=$1 and id=$2))
@@ -62,9 +62,9 @@ pub async fn journal(
         html! {
         form method="post" action=(SAVE){(hidden("action","note"))(entry("","","note"))}
         @for r in rows { @let id=r.get::<_,Uuid>("id");
-        article{time{(text(&r,"stamp")) @if text(&r,"kind")=="error"{(say(" · Nhật ký lỗi"," · Error log"))}}
-        p{(text(&r,"body"))} @if !text(&r,"lesson").is_empty(){blockquote{(text(&r,"lesson"))}}
-        div.row{a href=(format!("/today?note={id}")){(say("Phân tích tiếp","Work through this"))} a href=(format!("/principles?from={id}")){(say("Tạo nguyên tắc","Create a principle"))} a href=(format!("/practice?from={id}")){(say("Đưa vào Luyện tập","Take to Practice"))}}
+        article{
+        p{(text(&r,"body"))} @if !text(&r,"lesson").is_empty(){(line(say("Bài học","Lesson"),text(&r,"lesson")))}
+        div.row{time{(text(&r,"stamp"))@if text(&r,"kind")=="error"{(say(", nhật ký lỗi",", error log"))}} a href=(format!("/today?note={id}")){(say("Phân tích tiếp","Work through this"))} a href=(format!("/principles?from={id}")){(say("Tạo nguyên tắc","Create a principle"))} a href=(format!("/practice?from={id}")){(say("Đưa vào Luyện tập","Take to Practice"))}}
         details{summary{(say("Chỉnh sửa","Edit"))}form method="post" action=(SAVE){(hidden("action","edit"))(version(&r))(entry(text(&r,"body"),text(&r,"lesson"),text(&r,"kind")))}}
         details{summary{(say("Xóa ghi chú","Delete entry"))}form method="post" action=(SAVE){(hidden("action","remove"))(version(&r))button.danger{(say("Xác nhận xóa","Confirm deletion"))}}}
         }}
@@ -148,7 +148,7 @@ pub async fn principles(
             &[&s.space],
         )
         .await?;
-    Ok(page(
+    Ok(views::quiet(
         "/principles",
         if org {
             say("Nguyên tắc chung", "Shared principles")
@@ -161,12 +161,11 @@ pub async fn principles(
         form method="post" action=(SAVE){(hidden("action","principle"))(s.hidden())
         @if let Some(origin)=q.from.filter(|_|!org){(hidden("origin",origin))blockquote{(context)}}
         label{(say("Nguyên tắc mới","New principle")) input name="title" required maxlength="1500" value=(shared.0);} label{(say("Giải thích (tuỳ chọn)","Explanation (optional)")) textarea name="body" maxlength="3000"{"\n"(shared.1)}}
-        @if org{small{(if s.manager{say("Mọi thành viên sẽ thấy và dùng nguyên tắc này.","Every member will see and use this principle.")}else{say("Chủ sở hữu hoặc quản trị viên sẽ duyệt trước khi áp dụng.","An owner or administrator approves it before it applies.")})}}
-        (button(if s.manager{say("Lưu nguyên tắc","Save principle")}else{say("Gửi để duyệt","Send for approval")}))}}
+        (button(if !s.manager{say("Gửi để duyệt","Send for approval")}else if org{say("Lưu cho cả tổ chức","Save for the organization")}else{say("Lưu nguyên tắc","Save principle")}))}}
         @for candidate in pending{
             article{
-            small{(if org{say("Đang chờ duyệt","Waiting for approval")}else{say("AI đề xuất · Chưa áp dụng","AI suggestion · Not yet applied")})}
-            p{(text(&candidate,"trigger"))}h2{(text(&candidate,"rule"))}p{(text(&candidate,"rationale"))}
+            div.bar{(lead(text(&candidate,"trigger"),text(&candidate,"rule"),text(&candidate,"rationale")))
+            span.state.due{(if org{say("Chờ duyệt","Pending")}else{say("AI đề xuất, chưa áp dụng","Suggested by AI, not applied")})}}
             @if org{@if s.manager{form method="post" action=(SAVE){(s.hidden())(record(&candidate))
                 div.row{button name="action" value="approve"{(say("Duyệt","Approve"))}
                 button.secondary name="action" value="reject"{(say("Từ chối","Reject"))}}
@@ -189,15 +188,14 @@ pub async fn principles(
         @if !rules.is_empty(){label{(say("Tìm nguyên tắc","Search principles")) input type="search" data-search;}}
         @for r in rules{@let id=r.get::<_,Uuid>("id");@let rule=text(&r,"rule");
         article data-result{
-        @if text(&r,"trigger")!=rule{small{(text(&r,"trigger"))}}
-        h2{(rule)} p{(text(&r,"rationale"))}
+        div.bar{(lead(if text(&r,"trigger")==rule{""}else{text(&r,"trigger")},rule,text(&r,"rationale")))
         @if let Some(p)=records.iter().find(|p|p.id==id){
-            @if p.used>0{a href=(format!("{}used={id}",if org{format!("/today?space={}&",s.space)}else{"/today?".into()})){(p.record())}}@else{small{(p.record())}}
-            div.row{
-            a href=(format!("{}principle={id}",if org{format!("/today?space={}&",s.space)}else{"/today?".into()})){(say("Áp dụng vào quyết định","Apply to a decision"))}
-            @if !org{a href=(format!("/practice?principle={id}")){(say("Luyện tập nguyên tắc","Practice this principle"))}}
-            }
-        }@else if text(&r,"lifecycle_state")=="retired"{small{(say("Đã ngừng áp dụng","Retired"))}}
+            @if p.used>0{a.state href=(format!("{}used={id}",if org{format!("/today?space={}&",s.space)}else{"/today?".into()})){(p.record())}}@else{span.state{(p.record())}}
+        }@else if text(&r,"lifecycle_state")=="retired"{span.state{(say("Đã ngừng áp dụng","Retired"))}}}
+        @if records.iter().any(|p|p.id==id){div.row{
+            a href=(format!("{}principle={id}",if org{format!("/today?space={}&",s.space)}else{"/today?".into()})){(say("Áp dụng","Apply"))}
+            @if !org{a href=(format!("/practice?principle={id}")){(say("Luyện tập","Practice"))}}
+        }}
         @if s.manager||history.iter().any(|v|v.get::<_,Uuid>(0)==id){details{summary{(if s.manager{say("Chỉnh sửa và xem lịch sử","Edit and view history")}else{say("Xem lịch sử","View history")})}
         @if s.manager{form method="post" action=(SAVE){(hidden("action","revise"))(s.hidden())(version(&r))
         label{(say("Nguyên tắc","Principle")) input name="title" maxlength="1500" required value=(rule);}
@@ -210,9 +208,9 @@ pub async fn principles(
         }}
         }}
         @if !decisions.is_empty(){details{summary{(say("Quyết định ghi trước đây","Earlier decisions"))}
-        @for r in decisions{article{small{(text(&r,"principle_rule"))}p{(text(&r,"situation"))}p{(say("Mong đợi · ","Expected · "))(text(&r,"expected"))}
+        @for r in decisions{article{p{(text(&r,"situation"))}(line(say("Dựa trên","Based on"),text(&r,"principle_rule")))(line(say("Kỳ vọng","Expected"),text(&r,"expected")))
         @if text(&r,"outcome").is_empty(){form method="post" action=(SAVE){(hidden("action","review"))(record(&r))(field("body",say("Kết quả thực tế","Actual outcome")))
-        select name="kind"{option value="followed"{(say("Đã áp dụng","Followed"))}option value="partly"{(say("Một phần","Partly"))}option value="departed"{(say("Đã làm khác","Departed"))}}(button(say("Ghi nhận kết quả","Record outcome")))}}@else{p{(text(&r,"outcome"))" · "(text(&r,"adherence"))}}}}}}
+        select name="kind"{option value="followed"{(say("Đã áp dụng","Followed"))}option value="partly"{(say("Một phần","Partly"))}option value="departed"{(say("Đã làm khác","Departed"))}}(button(say("Ghi nhận kết quả","Record outcome")))}}@else{(line(say("Kết quả","Outcome"),html!{p{(match text(&r,"adherence"){"followed"=>say("Đã áp dụng","Followed"),"partly"=>say("Áp dụng một phần","Partly followed"),_=>say("Đã làm khác","Departed")})". "(text(&r,"outcome"))}}))}}}}}
         },
     ))
 }
@@ -694,18 +692,19 @@ pub async fn practice(
         html! {
         a href="/organization#practice"{(say("Luyện tập hai người","Practice with a partner"))}
         form method="post" action=(SAVE){(hidden("action","case"))(area("body",say("Tình huống","Scenario"),&context,MAX))
-        label{(say("Mục tiêu (tuỳ chọn)","Goal (optional)")) textarea name="extra" rows="2" maxlength="500"{"\n"(&goal)}}@if goal.chars().count()>500{small{(say("Hãy rút gọn mục tiêu còn tối đa 500 ký tự.","Shorten your goal to 500 characters."))}}(button(say("Lưu tình huống","Save scenario")))}
+        label{(say("Mục tiêu (tuỳ chọn)","Goal (optional)")) textarea name="extra" rows="2" maxlength="500"{"\n"(&goal)}}@if goal.chars().count()>500{p{(say("Hãy rút gọn mục tiêu còn tối đa 500 ký tự.","Shorten your goal to 500 characters."))}}(button(say("Lưu tình huống","Save scenario")))}
         @for r in cases{@let id=r.get::<_,Uuid>(0);@let s=text(&r,"situation");
-        article{small{(text(&r,"goal"))}
+        article{
         @if s.chars().count()>160{p{(s.chars().take(160).collect::<String>())"…"} details{summary{(say("Xem toàn bộ tình huống","Show full scenario"))}p{(s)}}}@else{p{(s)}}
+        @if !text(&r,"goal").is_empty(){(line(say("Mục tiêu","Goal"),text(&r,"goal")))}
         @if !turns.iter().any(|t|t.get::<_,Uuid>(1)==id){form method="post" action="/api/practice"{(record(&r))(button(say("Bắt đầu mô phỏng","Start simulation")))}}
         @for t in &turns{@if t.get::<_,Uuid>(1)==id{
         @if let Some(parent)=t.get::<_,Option<Uuid>>(2){
-        @if let Some(previous)=turns.iter().find(|p|p.get::<_,Uuid>(0)==parent){small{(say("Trả lời cho · ","In reply to · "))(text(previous,"counterpart"))}}
-        p{(say("Bạn · ","You · "))(text(t,"reply"))}
+        @if let Some(previous)=turns.iter().find(|p|p.get::<_,Uuid>(0)==parent){(line(say("Trả lời cho","In reply to"),text(previous,"counterpart")))}
+        (line(say("Bạn","You"),text(t,"reply")))
         form method="post" action="/api/practice"{(record(&r))(hidden("coach",t.get::<_,Uuid>(0)))(button(say("Nhận góp ý","Get feedback")))}
         }
-        blockquote{(say("Phản ứng giả định · ","Simulated response · "))(text(t,"counterpart"))}
+        (line(say("AI đóng vai","AI as the other"),text(t,"counterpart")))
         form method="post" action="/api/practice"{(record(&r))(hidden("parent",t.get::<_,Uuid>(0)))(area("reply",say("Câu trả lời của bạn","Your reply"),"",2000))(button(say("Thử trả lời","Try a reply")))}
         }}
         }}
