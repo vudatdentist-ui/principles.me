@@ -355,7 +355,7 @@ impl Principle {
         if self.trigger == self.rule {
             self.rule.clone()
         } else {
-            format!("{} → {}", self.trigger, self.rule)
+            format!("{}: {}", self.trigger, self.rule)
         }
     }
     pub fn record(&self) -> String {
@@ -368,9 +368,7 @@ pub fn record_text(used: i64, good: i64) -> String {
         return say("Chưa có kết quả", "No results yet").into();
     }
     format!(
-        "{} {used} {} · {good} {}",
-        say("Đã dùng", "Used"),
-        say("lần", if used == 1 { "time" } else { "times" }),
+        "{good}/{used} {}",
         say("lần đạt kỳ vọng", "met expectations")
     )
 }
@@ -1160,7 +1158,7 @@ impl Item {
     fn row(&self) -> Markup {
         html! {a.item href=(format!("/today/{}",self.id)){
             span{(self.situation)}
-            small.due[self.waiting().is_some()]{(self.waiting().map_or_else(||self.status(),str::to_owned))}
+            span.state.due[self.waiting().is_some()]{(self.waiting().map_or_else(||self.status(),str::to_owned))}
         }}
     }
 }
@@ -1242,7 +1240,7 @@ pub async fn today(
             },
             html! {
                 a href=(s.link("/today")){(say("← Hôm nay","← Today"))}
-                @if done.is_empty(){p.muted{(say("Chưa có quyết định nào ở đây.","No decisions here yet."))}}
+                @if done.is_empty(){p{(say("Chưa có quyết định nào ở đây.","No decisions here yet."))}}
                 div.list{@for i in &done{(i.row())}}
                 (older(&next,done.last().filter(|_|more)))
             },
@@ -1285,7 +1283,18 @@ pub async fn today(
     };
     let (waiting, following): (Vec<_>, Vec<_>) = active.iter().partition(|i| i.waiting().is_some());
     let fresh = active.is_empty() && done.is_empty();
-    Ok(page(
+    let ask = match &s.org {
+        Some(org) => format!(
+            "{} {org} {}",
+            say(
+                "Chuyện gì đang xảy ra? Mọi thành viên",
+                "What is going on? Everyone in"
+            ),
+            say("sẽ đọc được.", "can read this.")
+        ),
+        None => say("Chuyện gì đang xảy ra?", "What is going on?").into(),
+    };
+    Ok(views::quiet(
         "/today",
         s.org.as_deref().unwrap_or(say("Hôm nay", "Today")),
         html! {
@@ -1293,20 +1302,22 @@ pub async fn today(
             (organization::invitation_cards(&invitations))
             form method="post" action="/today"{
                 (s.hidden())
-                @if let Some(p)=&quoted{blockquote{(p.wording())}(hidden("principle",p.id))}
-                label{(say("Chuyện gì đang xảy ra?","What is going on?"))
+                @if let Some(p)=&quoted{(line(say("Áp dụng","Applying"),p.wording()))(hidden("principle",p.id))}
+                label{(ask)
                     textarea name="situation" required rows="4" maxlength="32000" placeholder=(say("Một việc đang vướng, hoặc một lựa chọn bạn cần quyết định…","Something that is not working, or a choice you need to make…")){"\n"(prefill)}}
-                @if s.org.is_some(){small{(say("Mọi thành viên của tổ chức sẽ đọc được nội dung này.","Everyone in this organization can read this."))}}
                 div.row{
                     button name="ai" value="1" data-busy{(say("Phân tích với AI","Analyze with AI"))}
                     button.secondary{(say("Chỉ lưu","Save only"))}
+                    details{summary{(say("AI đọc những gì?","What does AI read?"))}p{(say("Nội dung bạn viết, cùng nguyên tắc và trường hợp cũ có liên quan trong không gian này.","What you write, with related principles and past cases from this space."))}}
                 }
-                small{(say("AI nhận nội dung này cùng nguyên tắc và trường hợp cũ có liên quan trong cùng không gian.","AI receives this text with related principles and past cases from the same space."))}
             }
-            @if !waiting.is_empty(){section{h2{(say("Cần bạn","Needs you"))}div.list{@for i in waiting{(i.row())}}}}
-            @if !following.is_empty(){section{h2{(say("Đang theo dõi","Following"))}div.list{@for i in following{(i.row())}}}}
-            @if !done.is_empty(){section{h2{(say("Đã xong","Done"))}div.list{@for i in &done{(i.row())}}(older(&s.link("/today"),done.last().filter(|_|more)))}}
-            @if fresh{p.muted{(say("Viết một việc ở trên. Bạn sẽ chọn cách làm, ghi điều mình kỳ vọng và ngày xem lại. Đến ngày đó, kết quả thật sẽ cho biết nguyên tắc nào đáng giữ, nguyên tắc nào cần sửa.","Write one thing above. You will choose what to do, note what you expect and set a review date. On that day the real result shows which principles to keep and which to change."))}}
+            @if !active.is_empty(){section{
+                h2.sr{(say("Đang làm","In progress"))}
+                div.list{@for i in waiting.into_iter().chain(following){(i.row())}}}}
+            @if !done.is_empty(){section{
+                h2.sr{(say("Đã xong","Done"))}
+                div.list.past{@for i in &done{(i.row())}}(older(&s.link("/today"),done.last().filter(|_|more)))}}
+            @if fresh{p{(say("Bạn sẽ chọn cách làm, ghi điều mình kỳ vọng và ngày xem lại. Đến ngày đó, kết quả thật cho biết nguyên tắc nào nên giữ, nguyên tắc nào cần sửa.","You will choose what to do, note what you expect and set a review date. On that day the real result shows which principles to keep and which to change."))}}
         },
     ))
 }
@@ -1445,21 +1456,20 @@ impl Room {
             .map_or(say("người đã rời đi", "someone who left"), |p| &p.1)
     }
 
-    fn progress(&self) -> Markup {
-        let at = match self.d.stage.as_str() {
-            "open" => 0,
-            "gathering" => 1,
-            "decided" => 3,
-            _ => 4,
-        };
-        let mut steps = vec![(0, say("Hiểu chuyện", "Understand"))];
-        if self.s.org.is_some() {
-            steps.push((1, say("Lấy ý kiến", "Views")));
+    fn status(&self) -> String {
+        let d = &self.d;
+        match d.stage.as_str() {
+            "open" => say("Chưa quyết định", "Not decided yet").into(),
+            "gathering" => say("Đang lấy ý kiến", "Gathering views").into(),
+            "decided" if d.due => say("Đến ngày xem lại", "Time to review").into(),
+            "decided" => format!(
+                "{} {}",
+                say("Xem lại", "Review"),
+                d.review_text.as_deref().unwrap_or_default()
+            ),
+            "reviewed" => result_text(d.result.as_deref().unwrap_or_default()).into(),
+            _ => say("Đã đóng", "Closed").into(),
         }
-        steps.push((2, say("Quyết định", "Decide")));
-        steps.push((3, say("Xem lại", "Review")));
-        steps.push((4, say("Bài học", "Learn")));
-        html! {ol.steps{@for (n,label) in steps{li.done[n<at] aria-current=[(n==at).then_some("step")]{(label)}}}}
     }
 
     fn guidance(&self) -> Markup {
@@ -1479,14 +1489,12 @@ impl Room {
             && g["insight"].is_null()
             && passages.is_none_or(Vec::is_empty);
         html! {@if !empty{section{
-            h2{(say("Điều nên cân nhắc","Worth considering"))}
-            @if let Some(text)=g["insight"].as_str(){p{(text)}small{(say("AI gợi ý, bạn quyết định","Suggested by AI, you decide"))}}
-            @if !chosen.is_empty(){div.list{@for p in chosen{div.item{span{(p.wording())}small{(p.record())}}}}}
-            @if !self.past.is_empty(){small{(say("Trường hợp tương tự","Similar cases"))}
-            div.list{@for (id,text,result) in &self.past{a.item href=(format!("/today/{id}")){span{(text)}small{(result_text(result))}}}}}
-            @for r in passages.into_iter().flatten(){details{summary{(r["title"].as_str().unwrap_or_default())}
-                @if let Some(n)=r["page"].as_u64(){small{(say("Trang ","Page "))(n)}}
-                blockquote{(r["text"].as_str().unwrap_or_default())}}}
+            @if let Some(text)=g["insight"].as_str(){(line(say("AI gợi ý","AI suggests"),text))}
+            @if !chosen.is_empty(){(group(say("Nguyên tắc","Principles"),html!{div.list{@for p in chosen{div.item{span{(p.wording())}span.state{(p.record())}}}}}))}
+            @if !self.past.is_empty(){(group(say("Từng gặp","Seen before"),html!{div.list{@for (id,text,result) in &self.past{a.item href=(format!("/today/{id}")){span{(text)}span.state{(result_text(result))}}}}}))}
+            @if let Some(found)=passages.filter(|p|!p.is_empty()){(group(say("Trong sách","From books"),html!{@for r in found{details{
+                summary{(r["title"].as_str().unwrap_or_default().replace(" · ",", "))}
+                blockquote{(r["text"].as_str().unwrap_or_default())}}}}))}
         }}}
     }
 
@@ -1543,80 +1551,75 @@ impl Room {
         let problem = d.kind == "problem";
         let suggestion = &g["principle"];
         html! {
-            @if let Some(turns)=d.dialogue.as_array().filter(|t|!t.is_empty()){section{@for t in turns{small{(t["q"].as_str().unwrap_or_default())}p{(t["a"].as_str().unwrap_or_default())}}}}
+            @if let Some(turns)=d.dialogue.as_array().filter(|t|!t.is_empty()){section{@for t in turns{(lead("",t["q"].as_str().unwrap_or_default(),t["a"].as_str().unwrap_or_default()))}}}
             @if d.edits(&self.s){
-                @if let Some(q)=question{section{(act(d,"answer",html!{(area("answer",q,"",2000))(busy(say("Trả lời","Answer")))}))}}
+                @if let Some(q)=question{(act(d,"answer",html!{(area("answer",q,"",2000))(busy(say("Trả lời","Answer")))}))}
                 @if g["ai"]!=true || (question.is_none() && d.questions()<QUESTIONS && d.dialogue.as_array().is_some_and(|t|!t.is_empty())){
                     (act(d,"ask",html!{button.secondary{(if g["ai"]==true{say("Nhờ AI xem lại","Ask AI again")}else{say("Phân tích với AI","Analyze with AI")})}}))
                 }
-                @if problem{section{h2{(say("Nguyên nhân gốc","Root cause"))}
-                    @if let Some(c)=&d.cause{p{(c)}}
+                @if problem{
+                    @if let Some(c)=&d.cause{(line(say("Nguyên nhân gốc","Root cause"),c))}
                     @let form=act(d,"cause",html!{(area("cause",say("Điều gì thực sự gây ra chuyện này?","What really causes this?"),d.cause.as_deref().or(g["cause"].as_str()).unwrap_or_default(),4000))(button(say("Lưu nguyên nhân","Save cause")))});
-                    @if d.cause.is_some(){details{summary{(say("Chỉnh sửa","Edit"))}(form)}}@else if question.is_some(){details{summary{(say("Tôi đã biết nguyên nhân","I already know the cause"))}(form)}}@else{(form)}
-                }}
-            }@else if let Some(c)=&d.cause{section{h2{(say("Nguyên nhân gốc","Root cause"))}p{(c)}}}
+                    @if d.cause.is_some(){details{summary{(say("Sửa nguyên nhân","Edit the cause"))}(form)}}@else if question.is_some(){details{summary{(say("Tôi đã biết nguyên nhân","I already know the cause"))}(form)}}@else{(form)}
+                }
+            }@else if let Some(c)=&d.cause{(line(say("Nguyên nhân gốc","Root cause"),c))}
             (self.guidance())
             @if d.leads(&self.s){
-                @if suggestion.is_object(){section{h2{(say("Nguyên tắc AI đề xuất","Principle suggested by AI"))}
+                @if suggestion.is_object(){section{h2{(say("AI đề xuất một nguyên tắc","AI suggests a principle"))}
                     (principle_form(d,"principle",suggestion,if self.s.manager{say("Lưu vào nguyên tắc","Save as a principle")}else{say("Gửi để duyệt","Send for approval")}))
                     (act(d,"dismiss",html!{button.secondary{(say("Bỏ đề xuất","Dismiss"))}}))
                 }}
-                @if self.s.org.is_some(){section{h2{(say("Lấy ý kiến độc lập","Gather independent views"))}
-                    p.muted{(say("Mỗi người nêu ý kiến trước khi thấy ý kiến của người khác.","Everyone gives a view before seeing the others."))}
-                    (act(d,"gather",html!{(area("proposal",say("Phương án đang cân nhắc","Proposal"),"",4000))(members_select(&self.people,d.responsible))(domain_field(d,&self.domains))(button(say("Mời góp ý","Ask for views")))}))
-                }}
-                section{
-                    @if question.is_some()||self.s.org.is_some(){details{summary{(say("Quyết định luôn","Decide now"))}(self.decide())}}
-                    @else{h2{(say("Quyết định","Decide"))}(self.decide())}
+                @if self.s.org.is_some(){
+                    (act(d,"gather",html!{(area("proposal",say("Phương án đang cân nhắc. Mỗi người góp ý trước khi thấy ý kiến của nhau.","The proposal. Everyone gives a view before seeing the others."),"",4000))(members_select(&self.people,d.responsible))(domain_field(d,&self.domains))(button(say("Mời góp ý","Ask for views")))}))
                 }
-            }@else{p.muted{(say("Người chịu trách nhiệm: ","Responsible: "))(self.email(d.responsible))}}
+                @if question.is_some()||self.s.org.is_some(){details{summary{(say("Quyết định luôn","Decide now"))}(self.decide())}}
+                @else{(self.decide())}
+            }
         }
     }
 
     fn view_list(&self, views: &[View]) -> Markup {
-        html! {@for v in views{div.view{
-            strong{(stance_text(&v.stance))}
-            p{(v.reasoning)}
-            small{(if v.email.ends_with("@deleted.invalid"){say("Người đã rời đi","Someone who left")}else{v.email.as_str()})
-            @if let Some(domain)=self.d.domain.as_ref().filter(|_|v.counted>=3){(" · ") a href=(format!("/today?space={}&person={}&domain={}",self.s.space,v.user,query_value(domain))){(v.matched)"/"(v.counted)(say(" ý kiến trước về "," earlier views on "))(domain)(say(" khớp kết quả"," matched the result"))}}}
-        }}}
+        html! {@for v in views{
+            @let who=if v.email.ends_with("@deleted.invalid"){say("Người đã rời đi","Someone who left")}else{v.email.as_str()};
+            (line(who,html!{p{(stance_text(&v.stance))". "(v.reasoning)}
+            @if let Some(domain)=self.d.domain.as_ref().filter(|_|v.counted>=3){a href=(format!("/today?space={}&person={}&domain={}",self.s.space,v.user,query_value(domain))){(v.matched)"/"(v.counted)(say(" ý kiến trước về "," earlier views on "))(domain)(say(" khớp kết quả"," matched the result"))}}}))
+        }}
     }
 
     fn gathering(&self) -> Markup {
         let d = &self.d;
         let summary = &d.guidance["summary"];
         html! {
-            section{h2{(say("Phương án đang cân nhắc","Proposal"))}p{(d.proposal.as_deref().unwrap_or_default())}
-            small{(self.count)(say(" ý kiến · "," views · "))(say("Người quyết định: ","Decides: "))(self.email(d.responsible))}}
-            @if let Some(views)=&self.views{section{h2{(say("Ý kiến","Views"))}(self.view_list(views))
-                @if let Some(text)=summary["disagreement"].as_str(){blockquote{
-                    @if let Some(s)=summary["agreement"].as_str(){strong{(say("Đồng thuận: ","Agreement: "))}(s)"\n"}
-                    strong{(say("Khác biệt: ","Difference: "))}(text)
-                    @if let Some(s)=summary["question"].as_str(){"\n"strong{(say("Cần làm rõ: ","To settle: "))}(s)}
-                }small{(say("AI tóm tắt từ ","AI summary of "))(summary["count"])(say(" ý kiến, không kèm tên"," views, without names"))}}
-                @if d.leads(&self.s)&&views.len()>1{(act(d,"summarize",html!{button.secondary{(say("Nhờ AI tóm tắt khác biệt","Summarize differences with AI"))}}))}
-            }}@else{section{h2{(say("Ý kiến của bạn","Your view"))}
-                p.muted{(say("Ý kiến là cuối cùng. Sau khi gửi, bạn sẽ thấy ý kiến của người khác.","A view is final. Once you send it you will see the others."))}
+            section{(line(say("Phương án","Proposal"),d.proposal.as_deref().unwrap_or_default()))
+            (line(say("Người quyết định","Decides"),self.email(d.responsible)))
+            @if self.views.is_none(){(line(say("Đã góp ý","Views so far"),html!{(self.count)(say(" người"," so far"))}))}}
+            @if let Some(views)=&self.views{section{(self.view_list(views))}
+                @if let Some(text)=summary["disagreement"].as_str(){section{
+                    @if let Some(s)=summary["agreement"].as_str(){(line(say("Cùng nghĩ","Shared"),s))}
+                    (line(say("Khác nhau","Differs"),text))
+                    @if let Some(s)=summary["question"].as_str(){(line(say("Cần làm rõ","To settle"),s))}
+                    p{(say("AI so sánh ","AI compared "))(summary["count"])(say(" ý kiến và không biết ai viết."," views without knowing who wrote them."))}}}
+                @if d.leads(&self.s)&&views.len()>1{(act(d,"summarize",html!{button.secondary{(say("Nhờ AI so sánh các ý kiến","Compare the views with AI"))}}))}
+            }@else{
                 (act(d,"view",html!{
                     label{(say("Bạn nghĩ sao về phương án này?","What do you think of this proposal?")) select name="stance"{@for v in ["support","against","unsure"]{option value=(v){(stance_text(v))}}}}
-                    (area("reasoning",say("Vì sao? Dựa trên dữ kiện nào?","Why? What is it based on?"),"",4000))(button(say("Gửi ý kiến","Send view")))}))
-            }}
+                    (area("reasoning",say("Vì sao? Dựa trên dữ kiện nào? Gửi rồi thì không sửa được.","Why? What is it based on? You cannot change it once sent."),"",4000))(button(say("Gửi ý kiến","Send view")))}))
+            }
             (self.guidance())
-            @if d.leads(&self.s){section{details open[self.views.is_some()]{summary{(say("Chốt quyết định","Make the decision"))}(self.decide())}}}
+            @if d.leads(&self.s){details open[self.views.is_some()]{summary{(say("Chốt quyết định","Make the decision"))}(self.decide())}}
         }
     }
 
     fn decision(&self) -> Markup {
         let d = &self.d;
         html! {section{
-            h2{(say("Quyết định","Decision"))}
-            @if let Some(c)=&d.cause{small{(say("Nguyên nhân gốc","Root cause"))}p{(c)}}
-            p{(d.choice.as_deref().unwrap_or_default())}
-            small{(say("Kỳ vọng","Expected"))}p{(d.expected.as_deref().unwrap_or_default())}
-            @if !self.used.is_empty(){small{(say("Dựa trên","Based on"))}@for (_,trigger,rule) in &self.used{blockquote{@if trigger!=rule{(trigger)" → "}(rule)}}}
-            @if let Some(views)=self.views.as_ref().filter(|v|!v.is_empty()){details{summary{(views.len())(say(" ý kiến độc lập"," independent views"))}
-                @if !d.adopted{small{(say("Quyết định khác với phương án đã lấy ý kiến: ","The decision differs from the proposal: "))(d.proposal.as_deref().unwrap_or_default())}}
-                (self.view_list(views))}}
+            @if let Some(c)=&d.cause{(line(say("Nguyên nhân gốc","Root cause"),c))}
+            (line(say("Quyết định","Decision"),d.choice.as_deref().unwrap_or_default()))
+            (line(say("Kỳ vọng","Expected"),d.expected.as_deref().unwrap_or_default()))
+            @if !self.used.is_empty(){(line(say("Dựa trên","Based on"),html!{@for (_,trigger,rule) in &self.used{p{@if trigger!=rule{(trigger)": "}(rule)}}}))}
+            @if let Some(views)=self.views.as_ref().filter(|v|!v.is_empty()){(group(say("Ý kiến","Views"),html!{details{summary{(views.len())(say(" người đã góp ý"," people gave a view"))}
+                @if !d.adopted{(line(say("Phương án ban đầu","Original proposal"),d.proposal.as_deref().unwrap_or_default()))}
+                (self.view_list(views))}}))}
         }}
     }
 
@@ -1635,9 +1638,9 @@ impl Room {
         html! {
             (self.decision())
             section{
-                h2{(say("Xem lại","Review"))}
-                p{(d.review_text.as_deref().unwrap_or_default())@if d.due{" · "(say("đã đến lúc","it is time"))}@else if d.remind{" · "(say("sẽ nhắc qua email","email reminder on"))}}
-                @if !d.due{a href=(format!("/today/{}/review.ics",d.id)){(say("Thêm vào lịch","Add to calendar"))}}
+                (line(say("Xem lại","Review"),html!{p{(d.review_text.as_deref().unwrap_or_default())
+                    @if d.due{(say(", đã đến lúc",", it is time"))}@else if d.remind{(say(", có email nhắc",", with an email reminder"))}
+                    @if !d.due{". " a href=(format!("/today/{}/review.ics",d.id)){(say("Thêm vào lịch","Add to calendar"))}}}}))
                 @if d.leads(&self.s){@if d.due{(form)}@else{details{summary{(say("Đã có kết quả sớm","The result is already in"))}(form)}}}
             }
         }
@@ -1652,30 +1655,27 @@ impl Room {
             .and_then(|id| self.principles.iter().find(|p| p.id.to_string() == id));
         html! {
             (self.decision())
-            section{h2{(say("Kết quả","Result"))}
-                strong{(result_text(d.result.as_deref().unwrap_or_default()))}
-                p{(d.outcome.as_deref().unwrap_or_default())}
-                @if let Some(s)=&d.lesson{blockquote{(s)}}
+            section{
+                (line(say("Kết quả","Result"),html!{p{(result_text(d.result.as_deref().unwrap_or_default()))". "(d.outcome.as_deref().unwrap_or_default())}}))
+                @if let Some(s)=&d.lesson{(line(say("Bài học","Lesson"),s))}
+                @if let Some(note)=l["note"].as_str(){(line(say("AI gợi ý","AI suggests"),note))}
             }
-            section{h2{(say("Bài học","Lesson"))}
-                @if let Some(note)=l["note"].as_str(){p{(note)}small{(say("AI gợi ý, bạn quyết định","Suggested by AI, you decide"))}}
-                @if open&&d.leads(&self.s){
-                    @if l["verdict"]=="revise"{
-                        @if let Some(p)=target{small{(say("Nguyên tắc hiện tại","Current principle"))}blockquote{(p.wording())}
-                            @if self.s.manager{(principle_form(d,"revise",&l["draft"],say("Sửa nguyên tắc","Revise the principle")))}
-                            @else{small{(say("Đề xuất sửa: ","Suggested wording: "))(l["draft"]["rule"].as_str().unwrap_or_default())}p.muted{(say("Chủ sở hữu hoặc quản trị viên mới sửa được nguyên tắc chung.","Only an owner or administrator can change shared principles."))}}
-                            (act(d,"dismiss",html!{button.secondary{(say("Giữ nguyên","Keep as is"))}}))
-                        }
-                    }@else if l["verdict"]=="new"{
-                        (principle_form(d,"principle",&l["draft"],if self.s.manager{say("Lưu nguyên tắc mới","Save the new principle")}else{say("Gửi để duyệt","Send for approval")}))
-                        (act(d,"dismiss",html!{button.secondary{(say("Bỏ đề xuất","Dismiss"))}}))
-                    }@else{
-                        @if l["note"].is_null(){(act(d,"learn",html!{button.secondary{(say("Rút bài học với AI","Learn with AI"))}}))}
-                        details{summary{(say("Tự viết nguyên tắc","Write a principle yourself"))}(principle_form(d,"principle",&Value::Null,if self.s.manager{say("Lưu nguyên tắc","Save principle")}else{say("Gửi để duyệt","Send for approval")}))}
+            @if open&&d.leads(&self.s){section{
+                @if l["verdict"]=="revise"{
+                    @if let Some(p)=target{(line(say("Đang dùng","Current"),p.wording()))
+                        @if self.s.manager{(principle_form(d,"revise",&l["draft"],say("Sửa nguyên tắc","Revise the principle")))}
+                        @else{(line(say("Đề xuất","Proposed"),l["draft"]["rule"].as_str().unwrap_or_default()))p{(say("Chủ sở hữu hoặc quản trị viên mới sửa được nguyên tắc chung.","Only an owner or administrator can change shared principles."))}}
+                        (act(d,"dismiss",html!{button.secondary{(say("Giữ nguyên","Keep as is"))}}))
                     }
-                }@else if l["done"]==true{p.muted{(say("Đã xử lý đề xuất.","Suggestion handled."))}}
-                a href=(self.s.link("/principles")){(say("Xem nguyên tắc","See principles"))}
-            }
+                }@else if l["verdict"]=="new"{
+                    (principle_form(d,"principle",&l["draft"],if self.s.manager{say("Lưu nguyên tắc mới","Save the new principle")}else{say("Gửi để duyệt","Send for approval")}))
+                    (act(d,"dismiss",html!{button.secondary{(say("Bỏ đề xuất","Dismiss"))}}))
+                }@else{
+                    @if l["note"].is_null(){(act(d,"learn",html!{button.secondary{(say("Rút bài học với AI","Learn with AI"))}}))}
+                    details{summary{(say("Tự viết nguyên tắc","Write a principle yourself"))}(principle_form(d,"principle",&Value::Null,if self.s.manager{say("Lưu nguyên tắc","Save principle")}else{say("Gửi để duyệt","Send for approval")}))}
+                }
+            }}
+            a href=(self.s.link("/principles")){(say("Xem nguyên tắc","See principles"))}
         }
     }
 }
@@ -1691,23 +1691,21 @@ pub async fn show(
     let (s, d) = (&r.s, &r.d);
     let live = matches!(d.stage.as_str(), "open" | "gathering" | "decided");
     let short = d.situation.chars().count() <= 600;
-    Ok(page(
+    Ok(views::bare(
         "/today",
-        if d.kind == "problem" {
-            say("Vấn đề", "Problem")
-        } else {
-            say("Quyết định", "Decision")
-        },
         html! {
-            a href=(s.link("/today")){"← "(s.org.as_deref().unwrap_or(say("Hôm nay","Today")))}
-            @if d.stage!="closed"{(r.progress())}@else{small{(say("Đã đóng","Closed"))}}
+            div.bar{a href=(s.link("/today")){"← "(s.org.as_deref().unwrap_or(say("Hôm nay","Today")))}span.state.due[d.due&&d.stage=="decided"]{(r.status())}}
             @match q.ai.as_deref(){
                 Some("off")=>{p.notice role="status"{(say("AI chưa phản hồi. Nội dung đã được lưu, bạn vẫn có thể tiếp tục hoặc thử lại.","AI did not respond. Your text is saved. You can continue or try again."))}}
                 Some("limit")=>{p.notice role="status"{(say("Bạn đã dùng hết lượt AI lúc này. Nội dung đã được lưu, bạn vẫn có thể tiếp tục.","You have used your AI requests for now. Your text is saved and you can continue."))}}
                 _=>{}
             }
-            section{small{(d.created)@if s.org.is_some(){" · "(r.email(d.creator))}}
-                @if short{p{(d.situation)}}@else{details{summary{(d.situation.chars().take(300).collect::<String>())"…"}p{(d.situation)}}}
+            section{
+                @if short{h1.situation{(d.situation)}}@else{
+                    h1.sr{(d.situation.chars().take(120).collect::<String>())}
+                    details{summary{(d.situation.chars().take(300).collect::<String>())"…"}p{(d.situation)}}}
+                @if s.org.is_some(){(line(say("Người nêu","Raised by"),r.email(d.creator)))
+                    @if d.stage!="gathering"{(line(say("Chịu trách nhiệm","Responsible"),r.email(d.responsible)))}}
                 @if d.stage=="open"&&d.edits(s){(act(d,"kind",html!{
                     (hidden("kind",if d.kind=="problem"{"decision"}else{"problem"}))
                     button.link{(if d.kind=="problem"{say("Chỉ cần quyết định, không cần tìm nguyên nhân","Just decide, skip the root cause")}else{say("Đây là vấn đề, tìm nguyên nhân gốc trước","This is a problem, find the root cause first")})}}))}
@@ -1720,6 +1718,7 @@ pub async fn show(
                 _=>{@if d.choice.is_some(){(r.decision())}}
             }
             details{summary{(say("Khác","More"))}
+                p{(say("Ghi ngày ","Recorded on "))(d.created)"."}
                 @if !r.orgs.is_empty(){p{(say("Đưa tình huống này sang tổ chức. Bạn sẽ sửa lại trước khi chia sẻ: ","Bring this situation to an organization. You can edit it before sharing: "))
                     @for (id,name,_) in &r.orgs{a href=(format!("/today?space={id}&from={}",d.id)){(name)}" "}}}
                 @if live&&s.org.is_some()&&d.leads(s){(act(d,"assign",html!{(members_select(&r.people,d.responsible))(button(say("Đổi người chịu trách nhiệm","Change who is responsible")))}))}

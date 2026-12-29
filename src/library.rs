@@ -362,17 +362,17 @@ fn catalog(v: &Value) -> Result<BTreeSet<String>> {
 pub async fn home(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
     auth::require(&a, &h).await?;
     let books = library(&a, None).await.and_then(|v| catalog(&v));
-    Ok(page(
+    Ok(views::quiet(
         "/knowledge",
         say("Thư viện", "Library"),
         html! {
         form method="post" action="/api/ask"{
         (area("question",say("Bạn muốn tìm hiểu điều gì?","What would you like to explore?"),"",4000))
-        details {summary{(say("Đối chiếu với web và nghiên cứu","Compare with web and research"))}label{(say("Từ khóa công khai","Public keywords")) input name="topic" maxlength="120";}small{(say("Chỉ từ khóa này được gửi tới công cụ tìm kiếm và Crossref. Để trống nếu chỉ dùng sách.","Only these keywords go to search and Crossref. Leave blank to use books only."))}}
+        details {summary{(say("Đối chiếu với web và nghiên cứu","Compare with web and research"))}label{(say("Từ khóa gửi tới công cụ tìm kiếm và Crossref (để trống nếu chỉ dùng sách)","Keywords sent to web search and Crossref (leave blank for books only)")) input name="topic" maxlength="120";}}
         (button(say("Hỏi thư viện","Ask the library")))}
         @match books{
         Ok(items)=>{details{summary{(items.len())(say(" đầu sách"," books"))} label{(say("Tìm sách","Search books")) input type="search" data-search;}ul{@for t in items{li data-result{(t)}}}}}
-        Err(_)=>{p.muted role="status"{(say("Chưa tải được danh mục sách. Hãy kiểm tra kết nối thư viện.","Could not load the catalog. Check your library connection."))}}
+        Err(_)=>{p role="status"{(say("Chưa tải được danh mục sách. Hãy kiểm tra kết nối thư viện.","Could not load the catalog. Check your library connection."))}}
         }
         },
     ))
@@ -792,7 +792,7 @@ async fn ask_page(a: App, m: Member, f: Question) -> Result<Response> {
     if refs.is_empty() {
         return Ok(page(
             "/knowledge",
-            say("Thư viện", "Library"),
+            say("Chưa đủ nguồn", "Not enough sources"),
             html! {p{(q)}p{(say("Không đủ nguồn để trả lời. Hãy thử câu hỏi cụ thể hơn.","Insufficient evidence. Try a more specific question."))}a href="/knowledge"{(say("Hỏi lại","Ask again"))}},
         ).into_response());
     }
@@ -812,12 +812,11 @@ async fn ask_page(a: App, m: Member, f: Question) -> Result<Response> {
     let model_name = setting("AI_MODEL")?;
     let upstream = request.send().await?.error_for_status()?;
     // Only the server creates this element. Maud escapes all question and token text.
-    let shell = page(
+    let shell = views::bare(
         "/knowledge",
-        say("Thư viện", "Library"),
         html! {
-            h2{(q)}
-            small.answer-progress role="status"{(say("AI đang trả lời…","AI is answering…"))}
+            h1.situation{(q)}
+            p.answer-progress role="status"{(say("AI đang trả lời…","AI is answering…"))}
             answer-slot{}
         },
     )
@@ -972,24 +971,23 @@ fn answer_details(
         draft.push_str(&format!("\n{note}"))
     }
     html! {
-        small.answer-end{(model_name)(say(" · Tổng hợp bởi AI"," · AI synthesis"))}
-        @for note in warnings{p.muted{(note)}}
+        @for note in warnings{p{(note)}}
         @if cited.is_empty(){
-            p.muted role="status"{(say("Chưa có trích dẫn trực tiếp.", "No direct citation."))}
+            p role="status"{(say("Chưa có trích dẫn trực tiếp.", "No direct citation."))}
         } @else {
             section.sources{
                 h2{(say("Nguồn trích dẫn", "Cited sources"))}
                 @for r in cited {
                     details data-citation=(r["key"].as_str().unwrap_or_default()){
-                        summary{(label(r))}
+                        summary{(label(r).replace(" · ",", "))}
                         @if let Some(link)=r["url"].as_str(){a href=(link) target="_blank" rel="noreferrer"{(say("Mở nguồn","Open source"))}}
-                        @if !r["page"].is_null(){small{(say("Trang ","Page "))(r["page"])}}
-                        @if let Some(loc)=r["sourceLoc"].as_str(){small{(loc)}}
+                        @if let Some(loc)=r["sourceLoc"].as_str(){p.muted{(loc)}}
                         blockquote{(r["text"].as_str().unwrap_or_default())}
                     }
                 }
             }
         }
+        p.answer-end{(say("AI viết câu trả lời này bằng ","AI wrote this answer with "))(model_name)"."}
         (workspace::reflect(&draft)) a href="/knowledge"{(say("Hỏi câu khác","Ask another question"))}
     }
 }
@@ -1020,11 +1018,13 @@ mod tests {
         let page =
             answer_details("Game?", "Blastar [2]. Also [2].", &refs, &[], "model").into_string();
         assert_eq!(page.matches("<blockquote>").count(), 1);
-        assert_eq!(
-            page.matches("[2] Elon Musk · Chapter 69: Politics · Polytopia")
-                .count(),
-            2
-        );
+        // Shown once as a source and once in the text kept for Reflection.
+        for label in [
+            "[2] Elon Musk, Chapter 69: Politics, Polytopia",
+            "[2] Elon Musk · Chapter 69: Politics · Polytopia",
+        ] {
+            assert_eq!(page.matches(label).count(), 1, "{label}");
+        }
         assert!(page.contains("He wrote Blastar."));
         assert!(!page.contains("Strategy games"));
         for bad in [

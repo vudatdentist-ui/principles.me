@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use std::{env, time::Duration};
 use tokio_postgres::{NoTls, Row};
 use uuid::Uuid;
-use views::{area, button, field, hidden, page, record, say};
+use views::{area, button, field, group, hidden, lead, line, page, record, say};
 
 #[derive(Clone)]
 struct App {

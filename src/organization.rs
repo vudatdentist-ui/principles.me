@@ -4,7 +4,7 @@ fn optional(name: &str, label: &str, max: usize) -> Markup {
     html! {label{(label) input name=(name) maxlength=(max);}}
 }
 fn form(w: Uuid, op: &str, label: &str, content: Markup) -> Markup {
-    html! {details{summary{(label)}form method="post" action="/organization"{(hidden("org",w))(hidden("op",op))(content)(button(say("Lưu","Save")))}}}
+    html! {details{summary{(label)}form method="post" action="/organization"{(hidden("org",w))(hidden("op",op))(content)(button(label))}}}
 }
 
 fn departure() -> &'static str {
@@ -77,7 +77,7 @@ pub fn invitation_cards(items: &[(Uuid, String)]) -> Markup {
     }}}
 }
 fn confirm(w: Uuid, op: &str, label: &str, note: &str, content: Markup) -> Markup {
-    html! {details{summary{(label)}form method="post" action="/organization"{(hidden("org",w))(hidden("op",op))small{(note)}(content)button.danger{(label)}}}}
+    html! {details{summary{(label)}form method="post" action="/organization"{(hidden("org",w))(hidden("op",op))p{(note)}(content)button.danger{(label)}}}}
 }
 
 fn turn(rev: i16, first: bool) -> bool {
@@ -119,7 +119,7 @@ pub async fn view(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
         let select = || html! {label{(say("Thành viên","Member")) select name="person"{@for p in &people{option value=(p.get::<_,Uuid>(0)){(p.get::<_,&str>(1))}}}}};
         let structure = c
             .query(
-                "select r.id,r.name,'role',array(select concat_ws(' → ',statement,expected_outcome)
+                "select r.id,r.name,'role',array(select concat_ws(': ',statement,expected_outcome)
         from organization_responsibilities
         where workspace_id=$1
         and role_id=r.id union
@@ -127,7 +127,7 @@ pub async fn view(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
         from users
         join organization_role_assignments on users.id=user_id
         where workspace_id=$1
-        and role_id=r.id),concat_ws(' · ',r.purpose,r.decision_scope)
+        and role_id=r.id),concat_ws('. ',r.purpose,r.decision_scope)
         from organization_roles r
         where r.workspace_id=$1
         union all
@@ -204,11 +204,10 @@ pub async fn view(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
                 &[&w],
             )
             .await?;
-        let earlier = !structure.is_empty() || !issues.is_empty() || !evidence.is_empty();
-        sections.push(html!{article{h2{(org.get::<_,&str>(1))}p{(org.get::<_,Option<&str>>(2).unwrap_or_default())}
+        sections.push(html!{article{(lead("",org.get(1),org.get::<_,Option<&str>>(2).unwrap_or_default()))
  div.row{a href=(format!("/today?space={w}")){(say("Quyết định chung","Shared decisions"))}a href=(format!("/principles?space={w}")){(say("Nguyên tắc chung","Shared principles"))}}
  details{summary{(people.len())" "(say("thành viên",if people.len()==1{"member"}else{"members"}))}
- @for p in &people{@let person=p.get::<_,Uuid>(0);@let role=p.get::<_,&str>(2);p{(p.get::<_,&str>(1))" · "(role_text(role))}
+ @for p in &people{@let person=p.get::<_,Uuid>(0);@let role=p.get::<_,&str>(2);div.item{span{(p.get::<_,&str>(1))}span.state{(role_text(role))}}
  @if owner && person!=u{
  @if role=="admin"{(confirm(w,"demote",say("Gỡ quyền quản trị","Remove administrator"),say("Người này trở lại làm thành viên.","This person becomes a member again."),hidden("person",person)))}
  @else{(confirm(w,"promote",say("Đặt làm quản trị viên","Make administrator"),say("Quản trị viên mời người, duyệt nguyên tắc chung và có thể quyết định thay người chịu trách nhiệm.","Administrators invite people, approve shared principles and can decide for the responsible person."),hidden("person",person)))}
@@ -221,41 +220,39 @@ pub async fn view(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
  @else if people.len()==1{(confirm(w,"dissolve",say("Xóa tổ chức","Delete organization"),say("Mọi dữ liệu của tổ chức sẽ mất vĩnh viễn. Nhập đúng tên tổ chức để xác nhận.","All organization data will be erased permanently. Type the organization name to confirm."),field("body",say("Tên tổ chức","Organization name"))))}
  }
  @if manager{
- (form(w,"invite",say("Mời thành viên","Invite someone"),html!{label{"Email" input type="email" name="body" required maxlength="254";}small{(say("Họ chỉ tham gia khi tự chấp nhận. Lời mời hết hạn sau 14 ngày.","They join only after accepting. An invitation expires after 14 days."))}}))
- @for i in &pending{form method="post" action="/organization"{(hidden("org",w))(hidden("op","revoke"))(record(i))div.row{span{(i.get::<_,&str>(1))" · "(say("chờ chấp nhận","pending"))}button.secondary{(say("Thu hồi","Withdraw"))}}}}
+ (form(w,"invite",say("Mời thành viên","Invite someone"),html!{label{(say("Email (người được mời có 14 ngày để chấp nhận)","Email (the person has 14 days to accept)")) input type="email" name="body" required maxlength="254";}}))
+ @for i in &pending{form method="post" action="/organization"{(hidden("org",w))(hidden("op","revoke"))(record(i))div.row{span{(i.get::<_,&str>(1))(say(", chờ chấp nhận",", pending"))}button.secondary{(say("Thu hồi","Withdraw"))}}}}
  }
  @if !experience.is_empty(){details{summary{(say("Kinh nghiệm theo lĩnh vực","Experience by domain"))}
- small{(say("Tính từ ý kiến nêu trước khi biết ý kiến người khác, trên các phương án đã được chọn và có kết quả rõ. Mỗi con số chỉ nói về một lĩnh vực và dẫn tới bằng chứng.","Based on views given before seeing others, on proposals that were chosen and had a clear result. Each number covers one domain and links to its evidence."))}
- div.list{@for e in &experience{a.item href=(format!("/today?space={w}&person={}&domain={}",e.get::<_,Uuid>(0),decisions::query_value(e.get(2)))){span{(e.get::<_,&str>(2))" · "(e.get::<_,&str>(1))}small{(e.get::<_,i64>(3))"/"(e.get::<_,i64>(4))(say(" ý kiến khớp kết quả"," views matched the result"))}}}}}}
- @if manager{details{summary{(say("Nhật ký thay đổi","Change log"))}@for e in &events{small.event{(e.get::<_,&str>(0))" · "
- (match (e.get::<_,Option<&str>>(2),e.get::<_,Option<&str>>(3)){(Some(email),Some("active"))=>email,_=>say("Người đã rời đi","Someone who left")})" "(event_text(e.get(1)))}}}}
- @if owner{(form(w,"export",say("Xuất dữ liệu tổ chức","Export organization data"),html!{small{(say("Tệp JSON gồm nguyên tắc, quyết định và nhật ký. Ý kiến đang được lấy không nằm trong tệp.","A JSON file with principles, decisions and the log. Views still being gathered are left out."))}label{(say("Mật khẩu của bạn","Your password")) input type="password" autocomplete="current-password" name="password" required;}}))}
+ div.list{@for e in &experience{a.item href=(format!("/today?space={w}&person={}&domain={}",e.get::<_,Uuid>(0),decisions::query_value(e.get(2)))){span{(e.get::<_,&str>(2))", "(e.get::<_,&str>(1))}span.state{(e.get::<_,i64>(3))"/"(e.get::<_,i64>(4))(say(" ý kiến khớp kết quả"," views matched the result"))}}}}
+ details{summary{(say("Cách tính","How this is counted"))}p{(say("Chỉ tính ý kiến nêu trước khi biết ý kiến người khác, trên phương án đã được chọn và có kết quả rõ. Bấm vào từng dòng để xem bằng chứng.","Only views given before seeing others, on proposals that were chosen and had a clear result. Open a line to see its evidence."))}}}}
+ @if manager{details{summary{(say("Nhật ký thay đổi","Change log"))}div.list{@for e in &events{div.item{span{(match (e.get::<_,Option<&str>>(2),e.get::<_,Option<&str>>(3)){(Some(email),Some("active"))=>email,_=>say("Người đã rời đi","Someone who left")})" "(event_text(e.get(1)))}span.state{(e.get::<_,&str>(0))}}}}}}
+ @if owner{(form(w,"export",say("Xuất dữ liệu tổ chức","Export organization data"),html!{p{(say("Tệp JSON gồm nguyên tắc, quyết định và nhật ký. Ý kiến đang được lấy không nằm trong tệp.","A JSON file with principles, decisions and the log. Views still being gathered are left out."))}label{(say("Mật khẩu của bạn","Your password")) input type="password" autocomplete="current-password" name="password" required;}}))}
  details{summary{(say("Vai trò, nhóm và ghi chép khác","Roles, teams and other records"))}
- @if !earlier{small{(say("Chỉ dùng khi tổ chức cần mô tả vai trò. Quyết định chung là nơi làm việc chính.","Use only when you need to describe roles. Shared decisions are the main workspace."))}}
  @if owner{
  (form(w,"role",say("Tạo vai trò","Create a role"),html!{(field("body",say("Tên vai trò","Role name")))(optional("extra",say("Mục đích","Purpose"),1200))(optional("why",say("Phạm vi quyết định","Decision scope"),1200))}))
  (form(w,"team",say("Tạo nhóm","Create a team"),html!{(field("body",say("Tên nhóm","Team name")))(optional("extra",say("Mục đích","Purpose"),1200))}))
  }
  @for r in structure{@let role=r.get::<_,&str>(2)=="role";
- section{strong{(r.get::<_,&str>(1))}p{(r.get::<_,&str>(4))}p{(r.get::<_,Vec<String>>(3).join(" · "))}
+ section{(lead("",r.get(1),r.get(4)))@if !r.get::<_,Vec<String>>(3).is_empty(){p{(r.get::<_,Vec<String>>(3).join(", "))}}
  @if owner{
  @if role{(form(w,"duty",say("Thêm trách nhiệm","Add responsibility"),html!{(record(&r))(field("body",say("Trách nhiệm","Responsibility")))(optional("extra",say("Kết quả mong đợi","Expected outcome"),1200))}))}
  (form(w,if role{"assign"}else{"join"},say("Phân công","Assign"),html!{(record(&r))(select())}))}
  }}
  (form(w,"issue",say("Nêu vấn đề","Raise an issue"),html!{(field("body",say("Vấn đề","Problem")))(field("extra",say("Thực tế","Reality")))(field("why",say("Mâu thuẫn","Tension")))}))
- @for i in issues{section{strong{(i.get::<_,&str>(1))}small{(i.get::<_,&str>(5))}p{(i.get::<_,&str>(2))" · "(i.get::<_,&str>(3))}
- @if let Some(s)=i.get::<_,Option<&str>>(4){p{(s)}}@else{
+ @for i in issues{section{(lead(i.get(5),i.get(1),i.get(2)))(line(say("Mâu thuẫn","Tension"),i.get::<_,&str>(3)))
+ @if let Some(s)=i.get::<_,Option<&str>>(4){(line(say("Cách giải quyết","Resolution"),s))}@else{
  (form(w,"disagree",say("Nêu bất đồng","Raise a disagreement"),html!{(record(&i))(field("body",say("Quan điểm","Position")))(optional("extra",say("Lập luận","Reasoning"),2400))}))
  @if owner{(form(w,"resolve",say("Giải quyết vấn đề","Resolve issue"),html!{(record(&i))(field("body",say("Cách giải quyết","Resolution")))}))}
  }
- @for d in &objections{@if d.get::<_,Uuid>(1)==i.get::<_,Uuid>(0){blockquote{(d.get::<_,&str>(4))" · "(d.get::<_,&str>(2)) @if let Some(s)=d.get::<_,Option<&str>>(5){p{(s)}}}
+ @for d in &objections{@if d.get::<_,Uuid>(1)==i.get::<_,Uuid>(0){blockquote{(d.get::<_,&str>(4))": "(d.get::<_,&str>(2)) @if let Some(s)=d.get::<_,Option<&str>>(5){p{(s)}}}
  @if let Some(s)=d.get::<_,Option<&str>>(3){p{(s)}}@else if owner{(form(w,"settle",say("Giải quyết bất đồng","Resolve disagreement"),html!{(record(d))(field("body",say("Kết luận","Resolution")))}))}
  }}
  }}
- (form(w,"evidence",say("Ghi nhận theo bối cảnh","Record contextual evidence"),html!{(select())(field("body",say("Bối cảnh","Context")))(field("extra",say("Quan sát","Observation")))small{(say("Ghi ít nhất một trong hai loại bằng chứng.","Provide supporting evidence, counterevidence, or both."))}(optional("why",say("Bằng chứng ủng hộ","Supporting evidence"),2400))(optional("against",say("Bằng chứng ngược lại","Counterevidence"),2400))}))
- @for e in evidence{p{(e.get::<_,&str>(0))" → "(e.get::<_,&str>(1))" · "(e.get::<_,&str>(2))" · "(e.get::<_,&str>(3))}
- @if let Some(s)=e.get::<_,Option<&str>>(4){p{strong{(say("Ủng hộ","For"))}" · "(s)}}
- @if let Some(s)=e.get::<_,Option<&str>>(5){p{strong{(say("Phản biện","Against"))}" · "(s)}}}
+ (form(w,"evidence",say("Ghi nhận theo bối cảnh","Record contextual evidence"),html!{(select())(field("body",say("Bối cảnh","Context")))(field("extra",say("Quan sát","Observation")))p{(say("Ghi ít nhất một trong hai loại bằng chứng.","Provide supporting evidence, counterevidence, or both."))}(optional("why",say("Bằng chứng ủng hộ","Supporting evidence"),2400))(optional("against",say("Bằng chứng ngược lại","Counterevidence"),2400))}))
+ @for e in evidence{p{(e.get::<_,&str>(0))(say(" ghi nhận về "," about "))(e.get::<_,&str>(1))", "(e.get::<_,&str>(2))": "(e.get::<_,&str>(3))}
+ @if let Some(s)=e.get::<_,Option<&str>>(4){(line(say("Ủng hộ","For"),s))}
+ @if let Some(s)=e.get::<_,Option<&str>>(5){(line(say("Phản biện","Against"),s))}}
  }
  details{summary{(say("Luyện tập hai người","Practice with a partner"))}
  form method="post" action="/api/team-practice"{(hidden("org",w))label{(say("Bạn tập","Partner")) select name="partner" required{@for p in &people{@if p.get::<_,Uuid>(0)!=u{option value=(p.get::<_,Uuid>(0)){(p.get::<_,&str>(1))}}}}}(area("body",say("Tình huống","Scenario"),"",1200))(button(say("Bắt đầu","Start")))}}
@@ -263,7 +260,7 @@ pub async fn view(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
  section{p{(r.get::<_,&str>(1))}@for s in r.get::<_,Vec<String>>(2){blockquote{(s)}}
  @if rev==2||turn(rev,r.get(4)){form method="post" action="/api/team-practice"{(hidden("org",w))(record(&r))(hidden("rev",rev))
  @if rev==2{(button(say("Đổi vai","Switch roles")))}@else{(area("body",say("Câu trả lời","Reply"),"",2000))(button(say("Gửi","Send")))}}}
- @else if rev<5{small{(say("Đợi bạn tập trả lời","Waiting for your partner"))}}@else{small{(say("Đã hoàn thành","Completed"))}}}}
+ @else if rev<5{p.muted{(say("Đợi bạn tập trả lời","Waiting for your partner"))}}@else{p.muted{(say("Đã hoàn thành","Completed"))}}}}
  }});
     }
     Ok(page(

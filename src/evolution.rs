@@ -34,24 +34,26 @@ pub async fn goals(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
         from diagnoses
         where workspace_id=$1
         union all
-        select id,goal_id,'Thiết kế',machine_change||' → '||expected_result||' · '||success_signal,created_at
+        select id,goal_id,'Thiết kế',concat_ws(E'\\n',machine_change,expected_result,success_signal),created_at
         from designs
         where workspace_id=$1
         union all
-        select a.id,d.goal_id,'Hành động',a.commitment||' · '||a.status,a.created_at
+        select a.id,d.goal_id,'Hành động',a.commitment||' ('||case a.status when 'completed' then $2 when 'cancelled' then $3 else $4 end||')',a.created_at
         from execution_actions a
         join designs d on a.design_id=d.id
         and a.workspace_id=d.workspace_id
         where a.workspace_id=$1
         union all
-        select id,goal_id,'Kết quả',actual_result||' · '||comparison,created_at
+        select id,goal_id,'Kết quả',actual_result||' ('||case comparison when 'improved' then $5 when 'mixed' then $6 when 'worse' then $7 else $8 end||')',created_at
         from outcomes
         where workspace_id=$1
         union all
-        select id,goal_id,'Phản tư',happened||coalesce(' · '||learning,''),created_at
+        select id,goal_id,'Phản tư',concat_ws(E'\\n',happened,learning),created_at
         from reflections
         where workspace_id=$1 ) t
-        order by created_at,id",&[&w]).await?;
+        order by created_at,id",&[&w,
+            &say("xong","done"),&say("đã hủy","cancelled"),&say("chưa làm","to do"),
+            &say("tốt hơn","improved"),&say("đan xen","mixed"),&say("kém hơn","worse"),&say("chưa rõ","unclear")]).await?;
     let details = [
         (
             "success_conditions",
@@ -76,16 +78,16 @@ pub async fn goals(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
                 @for (key,label) in details{label{(label) input name=(key) maxlength="2000";}}
                }(button(say("Thêm mục tiêu","Add goal")))}
                @for g in goals{article{
-               h2{(g.get::<_,&str>(1))}p{(g.get::<_,Option<&str>>(2).unwrap_or_default())}
+               (lead("",g.get(1),g.get::<_,Option<&str>>(2).unwrap_or_default()))
                @for (key,label) in details{
-                  @if let Some(v)=g.get::<_,Option<&str>>(key){p{strong{(label)}" · "(v)}}
+                  @if let Some(v)=g.get::<_,Option<&str>>(key){(line(label,v))}
                }
                (step("observe",&g,say("Ghi nhận thực tế","Record reality"),field("body",say("Bạn quan sát được gì?","What did you observe?"))))
                (step("problem",&g,say("Xác định vấn đề","Identify a problem"),field("body",say("Điều gì cản trở bạn?","What is getting in your way?"))))
                @for r in &timeline{@if r.get::<_,Option<Uuid>>(1)==Some(g.get(0)){
                @let k=r.get::<_,&str>(2);
-               section{small{(match k{
-        "Thực tế"=>say("Thực tế","Reality"),"Vấn đề"=>say("Vấn đề","Problem"),"Giả thuyết nguyên nhân"=>say("Giả thuyết nguyên nhân","Cause hypothesis"),"Thiết kế"=>say("Thiết kế","Design"),"Hành động"=>say("Hành động","Action"),"Kết quả"=>say("Kết quả","Outcome"),_=>say("Phản tư","Reflection")})} p{(r.get::<_,&str>(3))}
+               section{(line(match k{
+        "Thực tế"=>say("Thực tế","Reality"),"Vấn đề"=>say("Vấn đề","Problem"),"Giả thuyết nguyên nhân"=>say("Giả thuyết nguyên nhân","Cause hypothesis"),"Thiết kế"=>say("Thiết kế","Design"),"Hành động"=>say("Hành động","Action"),"Kết quả"=>say("Kết quả","Outcome"),_=>say("Phản tư","Reflection")},r.get::<_,&str>(3)))
                @match k{
                "Vấn đề"=>{(step("diagnose",r,say("Chẩn đoán","Diagnosis"),field("body",say("Giả thuyết nguyên nhân gốc","Root cause hypothesis"))))}
                "Giả thuyết nguyên nhân"=>{(step("design",r,say("Thiết kế thay đổi","Design a change"),html!{(field("body",say("Thay đổi cách làm","Design change")))(field("extra",say("Kết quả dự kiến","Expected result")))(field("signal",say("Dấu hiệu thành công","Success signal")))(field("reason",say("Cơ sở","Rationale")))}))}
@@ -149,15 +151,15 @@ pub async fn learning(State(a): State<App>, h: HeaderMap) -> Result<Html<String>
         a href="/me"{(say("Xem lại mục tiêu và kết quả","Review goals and outcomes"))}
         @if cases.len()>=2{
         form method="post" action="/api/learning/patterns/propose"{
-        small{(say("AI sẽ đối chiếu hai lần phản tư gần nhất và một nguyên tắc của bạn.","AI will compare your last two reflections and one of your principles."))}
-        (button(say("Tìm điểm chung với AI","Find patterns with AI")))}
+        (button(say("Nhờ AI so hai phản tư gần nhất với một nguyên tắc","Ask AI to compare your last two reflections and a principle")))}
         @if let Some(other)=other{form method="post"{(hidden("op","pattern"))
         @for name in ["id","second"]{label{(say("Chọn một lần phản tư","Select a reflection")) select name=(name){@for (idx,r) in cases.iter().enumerate(){option value=(r.get::<_,Uuid>(0)) selected[idx==if name=="second"{other}else{0}]{(r.get::<_,&str>(1))}}}}}
         (field("body",say("Điều có vẻ lặp lại","What seems to repeat?")))(field("extra",say("Bạn muốn thử điều gì?","What would you like to try?")))(button(say("Lưu giả thuyết","Save hypothesis")))}}@else{p{(learning::same_problem().1)}}
         }@else{p{(say("Cần ít nhất hai lần phản tư về kết quả để so sánh.","Compare at least two completed reflections to identify a pattern."))}}
-        @for r in patterns{article{h2{(r.get::<_,&str>(1))}p{(r.get::<_,&str>(2))}small{(r.get::<_,&str>(3))}
+        @for r in patterns{article{(lead("",r.get(1),r.get(2)))
+        (line(say("Trạng thái","Status"),match r.get::<_,&str>(3){"active"=>say("Đang kiểm chứng","Testing"),"applied"=>say("Đã áp dụng","Applied"),"challenged"=>say("Đang xem lại","Challenged"),_=>say("Ngừng áp dụng","Retired")}))
         @for (idx,label) in [(4,say("Bằng chứng","Supporting evidence")),(5,say("Phản biện","Counterevidence")),(6,say("Điều chưa rõ","Uncertainty"))]{
-            @if let Some(s)=r.get::<_,Option<&str>>(idx){p{strong{(label)}" · "(s)}}
+            @if let Some(s)=r.get::<_,Option<&str>>(idx){(line(label,s))}
         }
         @if r.get::<_,&str>(3)=="active" && !rules.is_empty(){
           details{summary{(say("Điều chỉnh nguyên tắc","Revise a principle"))}
@@ -171,7 +173,7 @@ pub async fn learning(State(a): State<App>, h: HeaderMap) -> Result<Html<String>
           }
         }
         @if r.get::<_,&str>(3)!="applied"{form method="post"{(record(&r))(hidden("op","evaluate"))select name="body"{option value="challenged"{(say("Đặt lại vấn đề","Challenge"))}option value="retired"{(say("Ngừng áp dụng","Retire"))}option value="active"{(say("Đang kiểm chứng","Testing"))}}(button(say("Cập nhật","Update")))}}}}
-        @for r in cases{article{p{(r.get::<_,&str>(1))}blockquote{(r.get::<_,Option<&str>>(2).unwrap_or_default())}}}
+        @for r in cases{article{(line(say("Đã xảy ra","Happened"),r.get::<_,&str>(1)))(line(say("Bài học","Lesson"),r.get::<_,Option<&str>>(2).unwrap_or_default()))}}
         },
     ))
 }
