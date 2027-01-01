@@ -38,39 +38,181 @@ pub fn reflect(body: &str) -> Markup {
 #[derive(Deserialize)]
 pub struct Older {
     before: Option<Uuid>,
+    show: Option<Show>,
+}
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Show {
+    Lesson,
+    Error,
 }
 const PAGE: usize = 30;
 
+/// The start of a long post, cut between words, or nothing when it is short.
+fn opening(body: &str) -> Option<String> {
+    let lines = body.lines().take(9).count();
+    if body.chars().count() <= 600 && lines <= 8 {
+        return None;
+    }
+    let head: String = body.lines().take(8).collect::<Vec<_>>().join("\n");
+    let head: String = head.chars().take(420).collect();
+    let cut = head.rfind(char::is_whitespace).filter(|n| *n > 200);
+    Some(head[..cut.unwrap_or(head.len())].trim_end().to_owned())
+}
+
+/// How long ago, the way a timeline says it. Older posts show their date.
+fn ago(seconds: i64, date: &str) -> String {
+    let count = |n: i64, vi: &str, en: &str| {
+        let unit = if say("vi", "en") == "vi" {
+            vi.to_owned()
+        } else {
+            format!("{en}{} ago", if n == 1 { "" } else { "s" })
+        };
+        format!("{n} {unit}")
+    };
+    match seconds {
+        ..60 => say("Vừa xong", "Just now").into(),
+        60..3600 => count(seconds / 60, "phút", "minute"),
+        3600..86400 => count(seconds / 3600, "giờ", "hour"),
+        86400..604800 => count(seconds / 86400, "ngày", "day"),
+        _ => date.to_owned(),
+    }
+}
+
+/// The given name comes last in Vietnamese, so its letter stands for the person.
+fn avatar(name: &str) -> Markup {
+    let letter = name
+        .split_whitespace()
+        .last()
+        .and_then(|w| w.chars().find(|c| c.is_alphanumeric()))
+        .map(|c| c.to_uppercase().to_string());
+    html! {span.avatar aria-hidden="true"{(letter.unwrap_or_default())}}
+}
+
+fn post(r: &Row, name: &str) -> Markup {
+    let id = r.get::<_, Uuid>("id");
+    let (body, lesson) = (text(r, "body"), text(r, "lesson"));
+    let act = |action: &str, content: Markup| {
+        html! {form method="post" action=(SAVE){(hidden("action",action))(version(r))(content)}}
+    };
+    html! {article.post{
+        (avatar(name))
+        div{
+            p{b{(name)} " " time title=(text(r,"stamp")){(ago(r.get("age"),text(r,"date")))}
+                @if text(r,"kind")=="error"{" " span.tag{(say("Nhật ký lỗi","Error log"))}}}
+            @if let Some(head)=opening(body){details.more{summary{span{(head)"… "}b.show{(say("Xem thêm","See more"))}b.hide{(say("Thu gọn","See less"))}}p{(body)}}}
+            @else{p{(body)}}
+            @if !lesson.is_empty(){div.reply{(avatar(name))p{b{(say("Bài học","Lesson"))} " " (lesson)}}}
+            div.row.acts{
+                a href=(format!("/today?note={id}")){(say("Phân tích","Analyze"))}
+                a href=(format!("/principles?from={id}")){(say("Tạo nguyên tắc","Create a principle"))}
+                @if lesson.is_empty(){details{summary{(say("Bài học","Lesson"))}
+                    div.reply{(avatar(name))(act("lesson",html!{textarea name="lesson" required rows="2" maxlength="3000" aria-label=(say("Bài học","Lesson")) placeholder=(say("Bạn rút ra điều gì?","What did you learn?")){}
+                        (button(say("Lưu bài học","Save lesson")))}))}}}
+            }
+            details.options{summary title=(say("Tuỳ chọn","Options")) aria-label=(say("Tuỳ chọn","Options")){"⋯"}
+                a href=(format!("/practice?from={id}")){(say("Luyện tập tình huống này","Practice this situation"))}
+                details{summary{(say("Chỉnh sửa","Edit"))}(act("edit",entry(body,lesson,text(r,"kind"))))}
+                details{summary{(say("Xóa","Delete"))}(act("remove",html!{button.danger{(say("Xác nhận xóa","Confirm deletion"))}}))}
+            }
+        }
+    }}
+}
+
+/// The journal reads like a personal profile with a timeline. Nobody else can open it.
 pub async fn journal(
     State(a): State<App>,
     h: HeaderMap,
     Query(q): Query<Older>,
 ) -> Result<Html<String>> {
     let m = auth::require(&a, &h).await?;
-    let mut rows=a.db().await?.query("select id,xmin::text as version,body,kind,lesson,to_char(created_at at time zone 'Asia/Ho_Chi_Minh','DD/MM/YYYY, HH24:MI') as stamp
-        from journal_entries
+    let c = a.db().await?;
+    let me = c
+        .query_one(
+            "select case when w.name='Personal' then split_part(u.email,'@',1) else w.name end,
+        (select left(desired_state,200) from goals where workspace_id=w.id and status='chosen' order by created_at desc limit 1),
+        count(j.id),count(j.id) filter (where j.lesson<>''),count(j.id) filter (where j.kind='error')
+        from workspaces w join users u on u.id=$2 left join journal_entries j on j.workspace_id=w.id
+        where w.id=$1 group by w.id,u.id",
+            &[&m.space, &m.user],
+        )
+        .await?;
+    let name: &str = me.get(0);
+    let goal: Option<&str> = me.get(1);
+    let (lessons, errors) = (q.show == Some(Show::Lesson), q.show == Some(Show::Error));
+    let mut rows = c
+        .query(
+            "select id,xmin::text as version,body,kind,lesson,to_char(at,'DD/MM/YYYY, HH24:MI') as stamp,
+        floor(extract(epoch from now()-created_at))::bigint as age,
+        to_char(at,case when extract(year from at)=extract(year from now() at time zone 'Asia/Ho_Chi_Minh') then $6 else $6||', YYYY' end) as date
+        from (select *,created_at at time zone 'Asia/Ho_Chi_Minh' as at,xmin from journal_entries) j
         where workspace_id=$1
         and ($2::uuid is null or (created_at,id)<(select created_at,id from journal_entries where workspace_id=$1 and id=$2))
+        and (not $4 or lesson<>'') and (not $5 or kind='error')
         order by created_at desc,id desc
-        limit $3",&[&m.space,&q.before,&(PAGE as i64+1)]).await?;
+        limit $3",
+            &[
+                &m.space,
+                &q.before,
+                &(PAGE as i64 + 1),
+                &lessons,
+                &errors,
+                &say("FMDD \"tháng\" FMMM", "FMDD FMMonth"),
+            ],
+        )
+        .await?;
     let more = rows.len() > PAGE;
     rows.truncate(PAGE);
     let last = rows.last().filter(|_| more).map(|r| r.get::<_, Uuid>("id"));
-    Ok(page(
+    let base = match q.show {
+        Some(Show::Lesson) => "/reflection?show=lesson",
+        Some(Show::Error) => "/reflection?show=error",
+        None => "/reflection",
+    };
+    let first = q.before.is_none();
+    Ok(views::bare(
         "/reflection",
-        say("Phản tư", "Reflection"),
         html! {
-        form method="post" action=(SAVE){(hidden("action","note"))(entry("","","note"))}
-        @for r in rows { @let id=r.get::<_,Uuid>("id");
-        article{
-        p{(text(&r,"body"))} @if !text(&r,"lesson").is_empty(){(line(say("Bài học","Lesson"),text(&r,"lesson")))}
-        div.row{time{(text(&r,"stamp"))@if text(&r,"kind")=="error"{(say(", nhật ký lỗi",", error log"))}} a href=(format!("/today?note={id}")){(say("Phân tích tiếp","Work through this"))} a href=(format!("/principles?from={id}")){(say("Tạo nguyên tắc","Create a principle"))} a href=(format!("/practice?from={id}")){(say("Đưa vào Luyện tập","Take to Practice"))}}
-        details{summary{(say("Chỉnh sửa","Edit"))}form method="post" action=(SAVE){(hidden("action","edit"))(version(&r))(entry(text(&r,"body"),text(&r,"lesson"),text(&r,"kind")))}}
-        details{summary{(say("Xóa ghi chú","Delete entry"))}form method="post" action=(SAVE){(hidden("action","remove"))(version(&r))button.danger{(say("Xác nhận xóa","Confirm deletion"))}}}
+        div.profile{
+            (avatar(name))
+            div{
+                h1{(name)}
+                @if let Some(goal)=goal{p{(say("Đang theo đuổi: ","Working toward: "))a href="/me"{(goal)}}}
+                details{summary{(say("Đổi tên","Change name"))}form method="post" action=(SAVE){(hidden("action","name"))
+                    input name="title" required maxlength="80" autocomplete="name" aria-label=(say("Tên của bạn","Your name")) value=(name);
+                    (button(say("Lưu tên","Save name")))}}
+            }
+        }
+        @if first{form.compose method="post" action=(SAVE){(hidden("action","note"))
+            (avatar(name))
+            div{
+                textarea name="body" required rows="2" maxlength=(MAX) aria-label=(say("Bài viết mới","New post")) placeholder=(say("Bạn đang nghĩ gì?","What is on your mind?")){}
+                details{summary{(say("Thêm bài học","Add a lesson"))}textarea name="lesson" rows="2" maxlength="3000" aria-label=(say("Bài học","Lesson")) placeholder=(say("Bạn rút ra điều gì?","What did you learn?")){}}
+                div.row{
+                    div.pick role="radiogroup" aria-label=(say("Loại ghi chép","Entry type")){
+                        @for (value,label) in [("note",say("Ghi chú","Note")),("error",say("Nhật ký lỗi","Error log"))]{label{input type="radio" name="kind" value=(value) checked[value=="note"];span{(label)}}}
+                    }
+                    span.muted{(say("Chỉ mình bạn thấy","Only you can see this"))}
+                    (button(say("Đăng","Post")))
+                }
+            }
         }}
+        div.tabs.under role="navigation" aria-label=(say("Lọc bài viết","Filter posts")){
+            a.current[q.show.is_none()] href="/reflection"{(say("Tất cả","All"))" "(me.get::<_,i64>(2))}
+            a.current[lessons] href="/reflection?show=lesson"{(say("Có bài học","With a lesson"))" "(me.get::<_,i64>(3))}
+            a.current[errors] href="/reflection?show=error"{(say("Nhật ký lỗi","Error log"))" "(me.get::<_,i64>(4))}
+        }
+        div.feed{
+            @if rows.is_empty(){p{(match q.show{
+                Some(Show::Lesson)=>say("Chưa có bài nào kèm bài học. Mở một bài và bấm Bài học.","No post has a lesson yet. Open a post and choose Lesson."),
+                Some(Show::Error)=>say("Chưa có nhật ký lỗi nào.","No error log yet."),
+                None=>say("Chưa có bài viết nào. Bắt đầu bằng một việc vừa xảy ra hôm nay.","No posts yet. Start with something that happened today."),
+            })}}
+            @for r in &rows{(post(r,name))}
+        }
         div.row{
-        @if q.before.is_some(){a href="/reflection"{(say("Ghi chú mới nhất","Latest entries"))}}
-        @if let Some(id)=last{a href=(format!("/reflection?before={id}")){(say("Ghi chú cũ hơn","Older entries"))}}
+        @if !first{a href=(base){(say("Về bài mới nhất","Latest posts"))}}
+        @if let Some(id)=last{a href=(format!("{base}{}before={id}",if q.show.is_some(){"&"}else{"?"})){(say("Bài cũ hơn","Older posts"))}}
         }
         },
     ))
@@ -228,6 +370,10 @@ enum Action {
     Case,
     Approve,
     Reject,
+    /// Add what was learned to an existing entry.
+    Lesson,
+    /// The name shown on the person's own timeline.
+    Name,
 }
 
 #[derive(Deserialize)]
@@ -465,7 +611,9 @@ pub async fn write(
         Payload::Json(q) => q.edit()?,
     };
     let saved = match f.action {
-        Action::Note | Action::Case | Action::Principle | Action::Decide => Uuid::new_v4(),
+        Action::Note | Action::Case | Action::Principle | Action::Decide | Action::Name => {
+            Uuid::new_v4()
+        }
         _ => f.id.ok_or(BAD)?,
     };
     match f.action {
@@ -475,7 +623,7 @@ pub async fn write(
         Action::Review if !matches!(f.kind.as_str(), "followed" | "partly" | "departed") => {
             return Err(BAD);
         }
-        Action::Edit | Action::Remove | Action::Revise
+        Action::Edit | Action::Remove | Action::Revise | Action::Lesson
             if f.version.is_empty()
                 || f.version.len() > 10
                 || !f.version.bytes().all(|c| c.is_ascii_digit()) =>
@@ -504,7 +652,13 @@ pub async fn write(
     let body = f.body.replace("\r\n", "\n");
     if !matches!(
         f.action,
-        Action::Remove | Action::Principle | Action::Revise | Action::Approve | Action::Reject
+        Action::Remove
+            | Action::Principle
+            | Action::Revise
+            | Action::Approve
+            | Action::Reject
+            | Action::Lesson
+            | Action::Name
     ) {
         check(&body, MAX)?;
     }
@@ -531,6 +685,27 @@ pub async fn write(
     }
     let mut dest = "/principles";
     let n = match f.action {
+        Action::Lesson => {
+            dest = "/reflection";
+            tx.execute(
+                "update journal_entries set lesson=$3,updated_at=now()
+        where workspace_id=$1 and id=$2 and xmin::text=$4",
+                &[&w, &id()?, &check(f.lesson.trim(), 3000)?, &f.version],
+            )
+            .await?
+        }
+        Action::Name => {
+            dest = "/reflection";
+            let name = check(f.title.trim(), 80)?;
+            if name.chars().any(char::is_control) {
+                return Err(BAD);
+            }
+            tx.execute(
+                "update workspaces set name=$2,updated_at=now() where id=$1 and kind='personal'",
+                &[&w, &name],
+            )
+            .await?
+        }
         Action::Note | Action::Edit => {
             dest = "/reflection";
             if matches!(f.action, Action::Note) {
@@ -955,4 +1130,32 @@ async fn simulate(a: App, m: Member, f: Turn, key: Uuid, api: bool) -> Result<Re
         .into_response());
     }
     Ok(Redirect::to("/practice").into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn long_posts_open_with_their_start() {
+        assert!(opening("ngắn").is_none());
+        assert!(opening(&"ữ".repeat(600)).is_none());
+        let long = "một hai ba ".repeat(200);
+        let head = opening(&long).unwrap();
+        assert!(head.chars().count() <= 420 && long[head.len()..].starts_with(' '));
+        assert_eq!(opening(&"📚".repeat(700)).unwrap().chars().count(), 420);
+        assert_eq!(opening(&"a\n".repeat(20)).unwrap().lines().count(), 8);
+    }
+    #[test]
+    fn timeline_times() {
+        for (seconds, expected) in [
+            (-5, "Vừa xong"),
+            (59, "Vừa xong"),
+            (60, "1 phút"),
+            (7199, "1 giờ"),
+            (86400, "1 ngày"),
+            (604800, "1 tháng 2"),
+        ] {
+            assert_eq!(ago(seconds, "1 tháng 2"), expected);
+        }
+    }
 }

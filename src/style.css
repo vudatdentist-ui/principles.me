@@ -64,3 +64,21 @@ main:has(.answer-end) .answer-progress{display:none}
 fieldset{border:1px solid var(--rule);border-radius:8px;padding:14px;display:grid;gap:12px;min-width:0}legend{font-weight:600;padding:0 6px}
 label.row{flex-wrap:nowrap;align-items:flex-start;font-weight:400}label.row input{flex:none;margin:4px 0 0}
 .link,.link:hover{background:none;color:var(--green);padding:0;font-weight:400;text-align:left;text-decoration:underline;text-underline-offset:4px}
+
+/* Reflection: a personal profile with a timeline. */
+main:has(.profile){max-width:660px}
+.avatar{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:50%;background:var(--green);color:white;font-weight:650}
+.profile{display:flex;gap:20px;align-items:center}.profile>.avatar{width:88px;height:88px;font-size:2.2rem}.profile>div{display:grid;gap:4px;min-width:0;flex:1}
+.profile form{grid-template-columns:minmax(0,1fr) auto;gap:10px}
+.compose,.post{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;align-items:start}.compose>div,.post>div{display:grid;gap:10px;min-width:0}
+.compose textarea,.reply textarea{min-height:0}.compose .row button{margin-left:auto}
+.pick{display:flex;gap:6px}.pick label{display:block;font-weight:400;cursor:pointer}.pick input{position:absolute;opacity:0;width:1px;height:1px;padding:0}.pick span{display:block;padding:6px 12px;border:1px solid var(--rule);border-radius:99px}.pick :checked+span{border-color:var(--green);color:var(--green);font-weight:600}.pick :focus-visible+span{outline:3px solid #ad602f;outline-offset:2px}
+.tabs.under{gap:0 28px;border-bottom:1px solid var(--rule)}.tabs.under a{padding:10px 0;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--muted);margin-bottom:-1px}.tabs.under .current{border-color:var(--green);color:var(--green)}
+.feed{display:grid;grid-template-columns:minmax(0,1fr);margin-top:-28px}.feed>p{padding-top:24px}
+.post{position:relative;border-top:0;border-bottom:1px solid var(--rule);padding:20px 0}.post>div>p:first-child{padding-right:44px}
+.tag{padding:1px 9px;border-radius:99px;background:#f6e7df;color:#85402a}
+.more>summary{list-style:none;color:inherit;white-space:pre-wrap;line-height:1.7;padding:0;margin:0}.more>summary::-webkit-details-marker{display:none}.more b{white-space:nowrap;color:var(--green);font-weight:600}.more .hide,.more[open] span,.more[open] .show{display:none}.more[open] .hide{display:inline}.more[open]{display:flex;flex-direction:column-reverse;gap:6px}
+.reply{display:flex;gap:10px;align-items:flex-start}.reply .avatar{width:30px;height:30px}.reply p{background:#eef2ee;border-radius:4px 16px 16px 16px;padding:8px 14px;min-width:0}.reply form{flex:1;gap:8px}
+.acts{gap:4px 14px;align-items:baseline}.acts a,.acts summary{color:var(--muted);text-decoration:none}.acts a:hover,.acts summary:hover{color:var(--green);text-decoration:underline}.acts summary{list-style:none}.acts summary::-webkit-details-marker{display:none}.acts details[open]{flex-basis:100%}
+.options>summary{position:absolute;top:14px;right:0;list-style:none;width:40px;height:36px;padding:0;display:grid;place-items:center;border-radius:50%;color:var(--muted);font-weight:700}.options>summary::-webkit-details-marker{display:none}.options>summary:hover{background:#eef2ee}.options[open]{display:grid;gap:4px;border-top:1px solid var(--rule);padding-top:8px}.options[open]>summary{margin:0}
+@media(max-width:780px){.profile>.avatar{width:72px;height:72px;font-size:1.8rem}.compose,.post{gap:10px}}
