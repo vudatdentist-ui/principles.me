@@ -15,7 +15,7 @@ function seed(){
  const email=randomUUID()+'@example.invalid';
  const salt=randomBytes(16);
  const hash=['scrypt','16384',8,1,salt.toString('base64url'),scryptSync(password,salt,64).toString('base64url')].join('$');
- const [user,space]=sql("with u as (insert into users(email,email_normalized,password_hash,email_verified_at) values('"+email+"','"+email+"','"+hash+"',now()) returning id),w as (insert into workspaces(kind,name,created_by_user_id) select 'personal','Test',id from u returning id,created_by_user_id) insert into workspace_memberships(workspace_id,user_id,role) select id,created_by_user_id,'owner' from w returning user_id,workspace_id").split('|');
+ const [user,space]=sql("with u as (insert into users(email,email_normalized,password_hash,email_verified_at) values('"+email+"','"+email+"','"+hash+"',now()) returning id),w as (insert into workspaces(kind,name,created_by_user_id) select 'personal','Personal',id from u returning id,created_by_user_id) insert into workspace_memberships(workspace_id,user_id,role) select id,created_by_user_id,'owner' from w returning user_id,workspace_id").split('|');
  return {email,user,space};
 }
 const seen=[];

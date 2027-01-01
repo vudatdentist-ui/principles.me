@@ -15,7 +15,7 @@ function seed(){
  const email=randomUUID()+'@example.invalid';
  const salt=randomBytes(16);
  const hash=['scrypt','16384',8,1,salt.toString('base64url'),scryptSync(password,salt,64).toString('base64url')].join('$');
- const [user,space]=sql("with u as (insert into users(email,email_normalized,password_hash,email_verified_at) values('"+email+"','"+email+"','"+hash+"',now()) returning id),w as (insert into workspaces(kind,name,created_by_user_id) select 'personal','Test',id from u returning id,created_by_user_id) insert into workspace_memberships(workspace_id,user_id,role) select id,created_by_user_id,'owner' from w returning user_id,workspace_id").split('|');
+ const [user,space]=sql("with u as (insert into users(email,email_normalized,password_hash,email_verified_at) values('"+email+"','"+email+"','"+hash+"',now()) returning id),w as (insert into workspaces(kind,name,created_by_user_id) select 'personal','Personal',id from u returning id,created_by_user_id) insert into workspace_memberships(workspace_id,user_id,role) select id,created_by_user_id,'owner' from w returning user_id,workspace_id").split('|');
  return {email,user,space};
 }
 const longAnswer = 'Cách học hiệu quả. '.repeat(500)+'[1] Kết thúc.';
@@ -113,7 +113,7 @@ async function main(){
  const errors=[];
  page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)});
  const go=async route=>{const resp=await page.goto(base+route);assert.equal(resp.status(),200,route)};
- const shot=async name=>{assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name);if(process.env.SCREEN_DIR)await page.screenshot({path:path.join(process.env.SCREEN_DIR,name+'.png')})};
+ const shot=async(name,p=page)=>{assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name);if(process.env.SCREEN_DIR)await p.screenshot({path:path.join(process.env.SCREEN_DIR,name+'.png')})};
  const click=async name=>page.getByRole('button',{name,exact:true}).first().click();
  const post=async (p,route,form,expected=303,origin=base)=>{
  const res=await p.request.post(base+route,{form,headers:{origin},maxRedirects:0});
@@ -169,12 +169,16 @@ async function main(){
  assert((await page.inputValue('[name=body]')).includes('[2] Sách thử · Chapter 69 · Polytopia'));
  assert((await page.inputValue('[name=body]')).includes(longAnswer));
  await click('Lưu phản tư');await page.waitForURL(base+'/reflection');
- assert((await page.locator('article').first().innerText()).includes('Kết thúc.'));
+ const newest=page.locator('article').first();
+ assert(!(await newest.innerText()).includes('Kết thúc.'));
+ await newest.getByText('Xem thêm',{exact:true}).click();
+ assert((await newest.innerText()).includes('Kết thúc.'));
  await page.setViewportSize({width:390,height:844});
  await shot('journal');
  const exact='Bắt đầu\n'+ 'ấ'.repeat(31986)+'\nHẾT!!';assert.equal(exact.length,32000);
- await page.locator('textarea[name=body]').first().fill(exact);await click('Lưu phản tư');
- await page.locator('article').first().getByText('Đưa vào Luyện tập').click();
+ await page.locator('textarea[name=body]').first().fill(exact);await click('Đăng');await page.waitForLoadState();
+ await page.locator('article').first().locator('.options>summary').click();
+ await page.locator('article').first().getByRole('link',{name:'Luyện tập tình huống này'}).click();
  assert.equal(await page.inputValue('[name=body]'),exact);
  await click('Lưu tình huống');await page.waitForURL(base+'/practice');await page.reload();
  await page.getByText('Xem toàn bộ tình huống').click();
@@ -471,11 +475,34 @@ async function main(){
  await owner.goto(base+'/reflection');
  for(let i=0;i<3;i++){
   seen.push(...(await owner.locator('main').innerText()).match(/entry-\d+\./g));
-  const older=owner.getByRole('link',{name:'Ghi chú cũ hơn'});
+  const older=owner.getByRole('link',{name:'Bài cũ hơn'});
   if(i<2)await Promise.all([owner.waitForURL(/before=/),older.click()]);else assert.equal(await older.count(),0);
   if(i===0)await owner.waitForLoadState();
  }
  assert.equal(seen.length,64);assert.equal(new Set(seen).size,64);
+ // The journal is a private profile: a name, a lesson added later, filters.
+ await owner.goto(base+'/reflection');
+ assert.equal(await owner.locator('h1').innerText(),d.email.split('@')[0]);
+ await owner.getByText('Đổi tên',{exact:true}).click();await owner.fill('.profile [name=title]',' Nguyễn <b>Ánh</b> ');
+ await owner.getByRole('button',{name:'Lưu tên'}).click();await owner.waitForLoadState();
+ assert.equal(await owner.locator('h1').innerText(),'Nguyễn <b>Ánh</b>');assert.equal(await owner.locator('.profile .avatar').innerText(),'B');
+ await post(owner,wb,{action:'name',title:'Ánh'});
+ for(const title of ['',' ','x'.repeat(81),'a\nb'])await post(owner,wb,{action:'name',title},400);
+ await owner.goto(base+'/reflection');
+ await owner.fill('.compose [name=body]','Giao nhầm hàng cho khách');await owner.locator('.pick').getByText('Nhật ký lỗi').click();
+ await owner.getByRole('button',{name:'Đăng',exact:true}).click();await owner.waitForLoadState();
+ const mistake=owner.locator('article').first();
+ assert.match(await mistake.innerText(),/^Á\s+Ánh\s+Vừa xong\s+Nhật ký lỗi\s+Giao nhầm hàng cho khách/);
+ const stale={action:'lesson',id:await mistake.locator('[name=id]').first().getAttribute('value'),version:await mistake.locator('[name=version]').first().getAttribute('value'),lesson:'Muộn'};
+ await mistake.getByText('Bài học',{exact:true}).click();await mistake.locator('.acts [name=lesson]').fill('Đọc lại đơn trước khi gửi');
+ await mistake.getByRole('button',{name:'Lưu bài học'}).click();await owner.waitForLoadState();
+ assert((await owner.locator('article').first().locator('.reply').innerText()).includes('Đọc lại đơn trước khi gửi'));
+ await post(owner,wb,stale,409);await post(other,wb,{...stale,version:'1'},409);await post(owner,wb,{...stale,lesson:' '},400);
+ assert.equal(sql("select body||'|'||kind||'|'||lesson from journal_entries where id='"+stale.id+"'"),'Giao nhầm hàng cho khách|error|Đọc lại đơn trước khi gửi');
+ await owner.getByRole('link',{name:'Nhật ký lỗi 1'}).click();await owner.waitForURL(/show=error/);assert.equal(await owner.locator('article').count(),1);
+ await owner.getByRole('link',{name:'Có bài học 2'}).click();await owner.waitForURL(/show=lesson/);assert.equal(await owner.locator('article').count(),2);
+ assert.equal((await owner.request.get(base+'/reflection?show=all')).status(),400);
+ await owner.setViewportSize({width:1200,height:900});await owner.goto(base+'/reflection');await shot('profile',owner);
  const foreign=sql("select id from journal_entries where workspace_id='"+a.space+"' limit 1");
  assert(!(await (await owner.request.get(base+'/reflection?before='+foreign)).text()).includes('entry-'));
  // Conflicts explain the missing step.
