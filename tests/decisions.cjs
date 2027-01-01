@@ -70,7 +70,7 @@ async function main(){
  const page=await login(a),other=await login(b),outsider=await login(c);
 
  // --- one person, in the browser
- assert((await text(page)).includes('Chuyện gì đang xảy ra?'));
+ await page.getByLabel('Chuyện gì đang xảy ra?',{exact:true}).waitFor();
  sql("insert into principles(workspace_id,created_by_user_id,trigger,rule,acceptance_state,lifecycle_state) values('"+a.space+"','"+a.user+"','Khi trễ hẹn','Báo khách trước một ngày','accepted','testing')");
  await page.fill('[name=situation]','Đơn hàng trễ hẹn với khách lần thứ ba <img src=x onerror=alert(1)>');
  await press(page,'Phân tích với AI');await page.waitForURL(/today\/[0-9a-f-]{36}$/);
@@ -114,13 +114,22 @@ async function main(){
  assert.equal(sql("select rule from decision_principles where decision_id='"+id+"' and principle_id='"+rule+"'"),'Mỗi việc có đúng một người chịu trách nhiệm','the decision keeps the wording it relied on');
  await page.goto(base+'/principles');
  // Text keeps one size. Order comes from weight and position, never a large title over a small note.
- const sizes=await page.locator('main :is(h2,p,span,a,b,label,summary)').evaluateAll(all=>[...new Set(all.map(e=>getComputedStyle(e).fontSize))]);
+ const sizes=await page.locator('main :is(h2,p,span,a,b,label,summary,input,textarea,button)').evaluateAll(all=>[...new Set(all.map(e=>getComputedStyle(e).fontSize))]);
  assert.deepEqual(sizes,['16px']);
  const track=page.getByRole('link',{name:'1/1 lần đạt kỳ vọng'}).first();
  await track.click();await page.waitForURL(/used=/);
  assert.equal(await page.locator('.item').count(),1);
  console.log('PASS personal cycle: guidance, root cause, principle, decision, calendar, review, revision, track record');
 
+ // The same five places at every width, and nothing hides behind the phone bar.
+ for(const [width,height,name] of [[1280,900,'Principles'],[900,800,'P'],[390,844,'Principles']]){
+  await page.setViewportSize({width,height});await page.goto(base+'/today');
+  assert.equal(await page.locator('header nav a').count(),5);assert.equal(await page.locator('.logo').evaluate(e=>e.innerText),name);
+  assert(await page.evaluate(()=>{const nav=document.querySelector('nav').getBoundingClientRect();return [...document.querySelectorAll('header nav a')].every(a=>{const r=a.getBoundingClientRect();return r.width>=44&&r.height>=40&&r.right<=innerWidth&&r.bottom<=innerHeight})&&nav.height>0}));
+  await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));
+  assert(await page.evaluate(()=>{const main=document.querySelector('main'),last=main.lastElementChild.getBoundingClientRect(),nav=document.querySelector('nav').getBoundingClientRect();return innerWidth>780||last.bottom<=nav.top}),'content ends above the bar');
+  await page.locator('header .menu>summary').click();await page.getByRole('link',{name:'Mục tiêu',exact:true}).click();await page.waitForURL(base+'/me');
+ }
  // --- limits, conflicts and other accounts
  await get(outsider,'/today/'+id,404);await get(outsider,'/api/decisions/'+id,404);await get(outsider,'/today/'+id+'/review.ics',404);
  await send(outsider,'/'+id,{op:'remove',rev:0},404);
@@ -190,7 +199,7 @@ async function main(){
  await form(page,'/organization',{op:'demote',org,person:b.user});
  const version=sql("select xmin::text from principles where id='"+shared+"'");
  await share(other,{action:'revise',id:shared,version,title:'Khác',extra:'x',kind:'testing'},403);
- await other.goto(base+'/principles?space='+org);assert.equal(await other.getByText('Chỉnh sửa và xem lịch sử').count(),0);
+ await other.goto(base+'/principles?space='+org);assert.equal(await other.locator('article').count(),1);assert.equal(await other.locator('.options').count(),0);
 
  // Sharing a personal principle is a deliberate copy.
  await page.goto(base+'/principles?space='+org+'&share='+rule);assert.equal(await page.locator('[name=title]').first().inputValue(),'Mỗi việc có một người chịu trách nhiệm và một hạn chót');

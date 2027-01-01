@@ -204,10 +204,11 @@ pub async fn view(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
                 &[&w],
             )
             .await?;
-        sections.push(html!{article{(lead("",org.get(1),org.get::<_,Option<&str>>(2).unwrap_or_default()))
- div.row{a href=(format!("/today?space={w}")){(say("Quyết định chung","Shared decisions"))}a href=(format!("/principles?space={w}")){(say("Nguyên tắc chung","Shared principles"))}}
+        sections.push(html!{article.org{div.profile{span.avatar.square aria-hidden="true"{(org.get::<_,&str>(1).chars().find(|c|c.is_alphanumeric()).map(|c|c.to_uppercase().to_string()).unwrap_or_default())}
+ div{h2{(org.get::<_,&str>(1))}p{(org.get::<_,Option<&str>>(2).unwrap_or_default())}}}
+ div.row{a.secondary href=(format!("/today?space={w}")){(say("Quyết định chung","Shared decisions"))}a.secondary href=(format!("/principles?space={w}")){(say("Nguyên tắc chung","Shared principles"))}}
  details{summary{(people.len())" "(say("thành viên",if people.len()==1{"member"}else{"members"}))}
- @for p in &people{@let person=p.get::<_,Uuid>(0);@let role=p.get::<_,&str>(2);div.item{span{(p.get::<_,&str>(1))}span.state{(role_text(role))}}
+ @for p in &people{@let person=p.get::<_,Uuid>(0);@let role=p.get::<_,&str>(2);div.item.with{(workspace::avatar(p.get(1)))span{(p.get::<_,&str>(1))}span.state{(role_text(role))}}
  @if owner && person!=u{
  @if role=="admin"{(confirm(w,"demote",say("Gỡ quyền quản trị","Remove administrator"),say("Người này trở lại làm thành viên.","This person becomes a member again."),hidden("person",person)))}
  @else{(confirm(w,"promote",say("Đặt làm quản trị viên","Make administrator"),say("Quản trị viên mời người, duyệt nguyên tắc chung và có thể quyết định thay người chịu trách nhiệm.","Administrators invite people, approve shared principles and can decide for the responsible person."),hidden("person",person)))}
