@@ -366,12 +366,13 @@ pub async fn home(State(a): State<App>, h: HeaderMap) -> Result<Html<String>> {
         "/knowledge",
         say("Thư viện", "Library"),
         html! {
-        form method="post" action="/api/ask"{
-        (area("question",say("Bạn muốn tìm hiểu điều gì?","What would you like to explore?"),"",4000))
+        form.compose method="post" action="/api/ask"{
+        span.avatar.square aria-hidden="true"{(views::icon("library"))}
+        div{textarea name="question" required rows="2" maxlength="4000" aria-label=(say("Câu hỏi","Question")) placeholder=(say("Bạn muốn tìm hiểu điều gì?","What would you like to explore?")){}
         details {summary{(say("Đối chiếu với web và nghiên cứu","Compare with web and research"))}label{(say("Từ khóa gửi tới công cụ tìm kiếm và Crossref (để trống nếu chỉ dùng sách)","Keywords sent to web search and Crossref (leave blank for books only)")) input name="topic" maxlength="120";}}
-        (button(say("Hỏi thư viện","Ask the library")))}
+        div.row{span.end{(button(say("Hỏi thư viện","Ask the library")))}}}}
         @match books{
-        Ok(items)=>{details{summary{(items.len())(say(" đầu sách"," books"))} label{(say("Tìm sách","Search books")) input type="search" data-search;}ul{@for t in items{li data-result{(t)}}}}}
+        Ok(items)=>{section{h2{(items.len())(say(" đầu sách"," books"))} (views::search(say("Tìm sách","Search books")))ul{@for t in items{li data-result{(t)}}}}}
         Err(_)=>{p role="status"{(say("Chưa tải được danh mục sách. Hãy kiểm tra kết nối thư viện.","Could not load the catalog. Check your library connection."))}}
         }
         },

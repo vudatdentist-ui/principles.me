@@ -214,6 +214,8 @@ struct Case {
     learning: Value,
     rev: i32,
     created: String,
+    age: i64,
+    date: String,
 }
 
 impl Case {
@@ -243,8 +245,10 @@ async fn load(c: &impl GenericClient, m: Member, id: Uuid, lock: bool) -> Result
         .query_opt(
             &format!(
                 "select *,to_char(review_on,'YYYY-MM-DD') review_iso,to_char(review_on,'DD/MM/YYYY') review_text,
-        coalesce(review_on<={TODAY},false) due,to_char(created_at at time zone 'Asia/Ho_Chi_Minh','DD/MM/YYYY') created
+        coalesce(review_on<={TODAY},false) due,to_char(created_at at time zone 'Asia/Ho_Chi_Minh','DD/MM/YYYY') created,
+        floor(extract(epoch from now()-created_at))::bigint age,{} date
         from decisions where workspace_id=$1 and id=$2{}",
+                day("created_at"),
                 if lock { " for update" } else { "" }
             ),
             &[&space, &id],
@@ -278,6 +282,8 @@ async fn load(c: &impl GenericClient, m: Member, id: Uuid, lock: bool) -> Result
             learning: r.get::<_, Option<Value>>("learning").unwrap_or_default(),
             rev: r.get("revision"),
             created: r.get("created"),
+            age: r.get("age"),
+            date: r.get("date"),
         },
     ))
 }
@@ -1093,6 +1099,9 @@ struct Item {
     mine: bool,
     viewed: bool,
     result: Option<String>,
+    author: String,
+    age: i64,
+    date: String,
 }
 
 async fn list(c: &impl GenericClient, s: &Scope, active: bool, q: &Filter) -> Result<Vec<Item>> {
@@ -1100,13 +1109,15 @@ async fn list(c: &impl GenericClient, s: &Scope, active: bool, q: &Filter) -> Re
     Ok(c.query(
         &format!(
             "select d.id,d.stage,left(d.situation,180),to_char(d.review_on,'DD/MM/YYYY'),coalesce(d.review_on<={TODAY},false),
-        d.responsible_user_id=$2,exists(select from decision_views v where v.decision_id=d.id and v.user_id=$2),d.result
+        d.responsible_user_id=$2,exists(select from decision_views v where v.decision_id=d.id and v.user_id=$2),d.result,
+        (select email from users where id=d.created_by_user_id),floor(extract(epoch from now()-d.created_at))::bigint,{}
         from decisions d where d.workspace_id=$1 and {}
         and ($3::uuid is null or (d.created_at,d.id)<(select created_at,id from decisions where workspace_id=$1 and id=$3))
         and ($4::uuid is null or exists(select from decision_principles l where l.decision_id=d.id and l.principle_id=$4))
         and ($5::uuid is null or (d.adopted and d.result<>'mixed' and exists(select from decision_views v where v.decision_id=d.id and v.user_id=$5 and v.stance<>'unsure')))
         and ($6::text is null or d.domain=$6)
         order by {}d.created_at desc,d.id desc limit $7",
+            day("d.created_at"),
             if active {
                 "d.stage in ('open','gathering','decided')"
             } else if q.used.is_some() || q.person.is_some() {
@@ -1129,6 +1140,9 @@ async fn list(c: &impl GenericClient, s: &Scope, active: bool, q: &Filter) -> Re
         mine: r.get(5),
         viewed: r.get(6),
         result: r.get(7),
+        author: r.get(8),
+        age: r.get(9),
+        date: r.get(10),
     })
     .collect())
 }
@@ -1155,12 +1169,33 @@ impl Item {
             _ => say("Đang phân tích", "In progress").into(),
         }
     }
-    fn row(&self) -> Markup {
-        html! {a.item href=(format!("/today/{}",self.id)){
-            span{(self.situation)}
+    /// In an organization the row says who raised it. Your own page does not need to.
+    fn row(&self, shared: bool) -> Markup {
+        let when = workspace::ago(self.age, &self.date);
+        html! {a.item.with[shared] href=(format!("/today/{}",self.id)){
+            @if shared{(workspace::avatar(&self.author))}
+            div{@if shared{span{b{(person(&self.author))} " " time{(when)}}}
+                span.text{(self.situation)@if !shared{" " time{(when)}}}}
             span.state.due[self.waiting().is_some()]{(self.waiting().map_or_else(||self.status(),str::to_owned))}
         }}
     }
+}
+
+fn person(email: &str) -> &str {
+    if email.ends_with("@deleted.invalid") {
+        say("Người đã rời đi", "Someone who left")
+    } else {
+        email
+    }
+}
+
+/// A short local date, with the year only when it is not this one.
+fn day(column: &str) -> String {
+    let local = format!("({column} at time zone 'Asia/Ho_Chi_Minh')");
+    let pattern = say("FMDD \"tháng\" FMMM", "FMDD FMMonth");
+    format!(
+        "to_char({local},'{pattern}'||case when extract(year from {local})=extract(year from {TODAY}) then '' else ', YYYY' end)"
+    )
 }
 
 fn result_text(r: &str) -> &'static str {
@@ -1241,7 +1276,7 @@ pub async fn today(
             html! {
                 a href=(s.link("/today")){(say("← Hôm nay","← Today"))}
                 @if done.is_empty(){p{(say("Chưa có quyết định nào ở đây.","No decisions here yet."))}}
-                div.list{@for i in &done{(i.row())}}
+                div.list{@for i in &done{(i.row(s.org.is_some()))}}
                 (older(&next,done.last().filter(|_|more)))
             },
         ));
@@ -1283,40 +1318,34 @@ pub async fn today(
     };
     let (waiting, following): (Vec<_>, Vec<_>) = active.iter().partition(|i| i.waiting().is_some());
     let fresh = active.is_empty() && done.is_empty();
-    let ask = match &s.org {
-        Some(org) => format!(
-            "{} {org} {}",
-            say(
-                "Chuyện gì đang xảy ra? Mọi thành viên",
-                "What is going on? Everyone in"
-            ),
-            say("sẽ đọc được.", "can read this.")
-        ),
-        None => say("Chuyện gì đang xảy ra?", "What is going on?").into(),
-    };
+    let ask = say("Chuyện gì đang xảy ra?", "What is going on?");
+    let name = workspace::display_name(&**c, m).await?;
     Ok(views::quiet(
         "/today",
         s.org.as_deref().unwrap_or(say("Hôm nay", "Today")),
         html! {
             (tabs)
             (organization::invitation_cards(&invitations))
-            form method="post" action="/today"{
+            form.compose method="post" action="/today"{
                 (s.hidden())
-                @if let Some(p)=&quoted{(line(say("Áp dụng","Applying"),p.wording()))(hidden("principle",p.id))}
-                label{(ask)
-                    textarea name="situation" required rows="4" maxlength="32000" placeholder=(say("Một việc đang vướng, hoặc một lựa chọn bạn cần quyết định…","Something that is not working, or a choice you need to make…")){"\n"(prefill)}}
-                div.row{
-                    button name="ai" value="1" data-busy{(say("Phân tích với AI","Analyze with AI"))}
-                    button.secondary{(say("Chỉ lưu","Save only"))}
+                (workspace::avatar(&name))
+                div{
+                    @if let Some(p)=&quoted{(line(say("Áp dụng","Applying"),p.wording()))(hidden("principle",p.id))}
+                    textarea name="situation" required rows="2" maxlength="32000" aria-label=(ask) placeholder=(format!("{ask} {}",say("Một việc đang vướng, hoặc một lựa chọn bạn cần quyết định.","Something that is not working, or a choice you need to make."))){"\n"(prefill)}
                     details{summary{(say("AI đọc những gì?","What does AI read?"))}p{(say("Nội dung bạn viết, cùng nguyên tắc và trường hợp cũ có liên quan trong không gian này.","What you write, with related principles and past cases from this space."))}}
+                    div.row{
+                        span.muted{@if let Some(org)=&s.org{(say("Mọi thành viên ","Everyone in "))(org)(say(" sẽ đọc được"," can read this"))}@else{(say("Chỉ mình bạn thấy","Only you can see this"))}}
+                        button.secondary.end{(say("Chỉ lưu","Save only"))}
+                        button name="ai" value="1" data-busy{(say("Phân tích với AI","Analyze with AI"))}
+                    }
                 }
             }
             @if !active.is_empty(){section{
                 h2.sr{(say("Đang làm","In progress"))}
-                div.list{@for i in waiting.into_iter().chain(following){(i.row())}}}}
+                div.list{@for i in waiting.into_iter().chain(following){(i.row(s.org.is_some()))}}}}
             @if !done.is_empty(){section{
                 h2.sr{(say("Đã xong","Done"))}
-                div.list.past{@for i in &done{(i.row())}}(older(&s.link("/today"),done.last().filter(|_|more)))}}
+                div.list.past{@for i in &done{(i.row(s.org.is_some()))}}(older(&s.link("/today"),done.last().filter(|_|more)))}}
             @if fresh{p{(say("Bạn sẽ chọn cách làm, ghi điều mình kỳ vọng và ngày xem lại. Đến ngày đó, kết quả thật cho biết nguyên tắc nào nên giữ, nguyên tắc nào cần sửa.","You will choose what to do, note what you expect and set a review date. On that day the real result shows which principles to keep and which to change."))}}
         },
     ))
@@ -1490,8 +1519,8 @@ impl Room {
             && passages.is_none_or(Vec::is_empty);
         html! {@if !empty{section{
             @if let Some(text)=g["insight"].as_str(){(line(say("AI gợi ý","AI suggests"),text))}
-            @if !chosen.is_empty(){(group(say("Nguyên tắc","Principles"),html!{div.list{@for p in chosen{div.item{span{(p.wording())}span.state{(p.record())}}}}}))}
-            @if !self.past.is_empty(){(group(say("Từng gặp","Seen before"),html!{div.list{@for (id,text,result) in &self.past{a.item href=(format!("/today/{id}")){span{(text)}span.state{(result_text(result))}}}}}))}
+            @if !chosen.is_empty(){(group(say("Nguyên tắc","Principles"),html!{div.list{@for p in chosen{div.item{span.text{(p.wording())}span.state{(p.record())}}}}}))}
+            @if !self.past.is_empty(){(group(say("Từng gặp","Seen before"),html!{div.list{@for (id,text,result) in &self.past{a.item href=(format!("/today/{id}")){span.text{(text)}span.state{(result_text(result))}}}}}))}
             @if let Some(found)=passages.filter(|p|!p.is_empty()){(group(say("Trong sách","From books"),html!{@for r in found{details{
                 summary{(r["title"].as_str().unwrap_or_default().replace(" · ",", "))}
                 blockquote{(r["text"].as_str().unwrap_or_default())}}}}))}
@@ -1580,9 +1609,8 @@ impl Room {
 
     fn view_list(&self, views: &[View]) -> Markup {
         html! {@for v in views{
-            @let who=if v.email.ends_with("@deleted.invalid"){say("Người đã rời đi","Someone who left")}else{v.email.as_str()};
-            (line(who,html!{p{(stance_text(&v.stance))". "(v.reasoning)}
-            @if let Some(domain)=self.d.domain.as_ref().filter(|_|v.counted>=3){a href=(format!("/today?space={}&person={}&domain={}",self.s.space,v.user,query_value(domain))){(v.matched)"/"(v.counted)(say(" ý kiến trước về "," earlier views on "))(domain)(say(" khớp kết quả"," matched the result"))}}}))
+            article.post{(workspace::avatar(&v.email))div{p{b{(person(&v.email))} " " span.muted{(stance_text(&v.stance))}}p{(v.reasoning)}
+            @if let Some(domain)=self.d.domain.as_ref().filter(|_|v.counted>=3){a href=(format!("/today?space={}&person={}&domain={}",self.s.space,v.user,query_value(domain))){(v.matched)"/"(v.counted)(say(" ý kiến trước về "," earlier views on "))(domain)(say(" khớp kết quả"," matched the result"))}}}}
         }}
     }
 
@@ -1687,8 +1715,13 @@ pub async fn show(
     Query(q): Query<Notice>,
 ) -> Result<Html<String>> {
     let m = auth::require(&a, &h).await?;
-    let r = room(&**a.db().await?, m, id).await?;
+    let c = a.db().await?;
+    let r = room(&**c, m, id).await?;
     let (s, d) = (&r.s, &r.d);
+    let author = match s.org {
+        Some(_) => r.email(d.creator).to_owned(),
+        None => workspace::display_name(&**c, m).await?,
+    };
     let live = matches!(d.stage.as_str(), "open" | "gathering" | "decided");
     let short = d.situation.chars().count() <= 600;
     Ok(views::bare(
@@ -1701,11 +1734,11 @@ pub async fn show(
                 _=>{}
             }
             section{
+                div.by{(workspace::avatar(&author))p{b{(author)} " " time title=(d.created){(workspace::ago(d.age,&d.date))}}}
                 @if short{h1.situation{(d.situation)}}@else{
                     h1.sr{(d.situation.chars().take(120).collect::<String>())}
                     details{summary{(d.situation.chars().take(300).collect::<String>())"…"}p{(d.situation)}}}
-                @if s.org.is_some(){(line(say("Người nêu","Raised by"),r.email(d.creator)))
-                    @if d.stage!="gathering"{(line(say("Chịu trách nhiệm","Responsible"),r.email(d.responsible)))}}
+                @if s.org.is_some()&&d.stage!="gathering"{(line(say("Chịu trách nhiệm","Responsible"),r.email(d.responsible)))}
                 @if d.stage=="open"&&d.edits(s){(act(d,"kind",html!{
                     (hidden("kind",if d.kind=="problem"{"decision"}else{"problem"}))
                     button.link{(if d.kind=="problem"{say("Chỉ cần quyết định, không cần tìm nguyên nhân","Just decide, skip the root cause")}else{say("Đây là vấn đề, tìm nguyên nhân gốc trước","This is a problem, find the root cause first")})}}))}

@@ -61,7 +61,7 @@ fn opening(body: &str) -> Option<String> {
 }
 
 /// How long ago, the way a timeline says it. Older posts show their date.
-fn ago(seconds: i64, date: &str) -> String {
+pub fn ago(seconds: i64, date: &str) -> String {
     let count = |n: i64, vi: &str, en: &str| {
         let unit = if say("vi", "en") == "vi" {
             vi.to_owned()
@@ -80,13 +80,24 @@ fn ago(seconds: i64, date: &str) -> String {
 }
 
 /// The given name comes last in Vietnamese, so its letter stands for the person.
-fn avatar(name: &str) -> Markup {
+pub fn avatar(name: &str) -> Markup {
     let letter = name
         .split_whitespace()
         .last()
         .and_then(|w| w.chars().find(|c| c.is_alphanumeric()))
         .map(|c| c.to_uppercase().to_string());
     html! {span.avatar aria-hidden="true"{(letter.unwrap_or_default())}}
+}
+
+/// The name on the person's own pages: chosen by them, or the start of their email.
+pub async fn display_name(c: &impl tokio_postgres::GenericClient, m: Member) -> Result<String> {
+    Ok(c.query_one(
+        "select case when w.name='Personal' then split_part(u.email,'@',1) else w.name end
+        from workspaces w join users u on u.id=$2 where w.id=$1",
+        &[&m.space, &m.user],
+    )
+    .await?
+    .get(0))
 }
 
 fn post(r: &Row, name: &str) -> Markup {
@@ -189,15 +200,15 @@ pub async fn journal(
                 textarea name="body" required rows="2" maxlength=(MAX) aria-label=(say("Bài viết mới","New post")) placeholder=(say("Bạn đang nghĩ gì?","What is on your mind?")){}
                 details{summary{(say("Thêm bài học","Add a lesson"))}textarea name="lesson" rows="2" maxlength="3000" aria-label=(say("Bài học","Lesson")) placeholder=(say("Bạn rút ra điều gì?","What did you learn?")){}}
                 div.row{
-                    div.pick role="radiogroup" aria-label=(say("Loại ghi chép","Entry type")){
+                    span.muted{(say("Chỉ mình bạn thấy","Only you can see this"))}
+                    div.pick.end role="radiogroup" aria-label=(say("Loại ghi chép","Entry type")){
                         @for (value,label) in [("note",say("Ghi chú","Note")),("error",say("Nhật ký lỗi","Error log"))]{label{input type="radio" name="kind" value=(value) checked[value=="note"];span{(label)}}}
                     }
-                    span.muted{(say("Chỉ mình bạn thấy","Only you can see this"))}
                     (button(say("Đăng","Post")))
                 }
             }
         }}
-        div.tabs.under role="navigation" aria-label=(say("Lọc bài viết","Filter posts")){
+        div.tabs role="navigation" aria-label=(say("Lọc bài viết","Filter posts")){
             a.current[q.show.is_none()] href="/reflection"{(say("Tất cả","All"))" "(me.get::<_,i64>(2))}
             a.current[lessons] href="/reflection?show=lesson"{(say("Có bài học","With a lesson"))" "(me.get::<_,i64>(3))}
             a.current[errors] href="/reflection?show=error"{(say("Nhật ký lỗi","Error log"))" "(me.get::<_,i64>(4))}
@@ -256,6 +267,7 @@ pub async fn principles(
         None => Default::default(),
     };
     let records = decisions::active_principles(&**c, s.space).await?;
+    let name = display_name(&**c, m).await?;
     let orgs = if org {
         vec![]
     } else {
@@ -299,11 +311,18 @@ pub async fn principles(
         },
         html! {
         (tabs)
-        details open[rules.is_empty()||q.from.is_some()||q.share.is_some()]{summary{(say("Thêm nguyên tắc","Add a principle"))}
-        form method="post" action=(SAVE){(hidden("action","principle"))(s.hidden())
-        @if let Some(origin)=q.from.filter(|_|!org){(hidden("origin",origin))blockquote{(context)}}
-        label{(say("Nguyên tắc mới","New principle")) input name="title" required maxlength="1500" value=(shared.0);} label{(say("Giải thích (tuỳ chọn)","Explanation (optional)")) textarea name="body" maxlength="3000"{"\n"(shared.1)}}
-        (button(if !s.manager{say("Gửi để duyệt","Send for approval")}else if org{say("Lưu cho cả tổ chức","Save for the organization")}else{say("Lưu nguyên tắc","Save principle")}))}}
+        form.compose method="post" action=(SAVE){(hidden("action","principle"))(s.hidden())
+            (avatar(&name))
+            div{
+                @if let Some(origin)=q.from.filter(|_|!org){(hidden("origin",origin))blockquote{(context)}}
+                label{span.sr{(say("Nguyên tắc mới","New principle"))}input name="title" required maxlength="1500" placeholder=(say("Viết một nguyên tắc…","Write a principle…")) value=(shared.0);}
+                details open[!shared.1.is_empty()]{summary{(say("Thêm giải thích","Add an explanation"))}textarea name="body" rows="2" maxlength="3000" aria-label=(say("Giải thích","Explanation")) placeholder=(say("Vì sao nguyên tắc này đáng giữ?","Why is this worth keeping?")){"\n"(shared.1)}}
+                div.row{
+                    span.muted{@if let Some(org)=&s.org{(org)(say(" sẽ cùng thấy"," will see this"))}@else{(say("Chỉ mình bạn thấy","Only you can see this"))}}
+                    span.end{(button(if !s.manager{say("Gửi để duyệt","Send for approval")}else if org{say("Lưu cho cả tổ chức","Save for the organization")}else{say("Lưu nguyên tắc","Save principle")}))}
+                }
+            }
+        }
         @for candidate in pending{
             article{
             div.bar{(lead(text(&candidate,"trigger"),text(&candidate,"rule"),text(&candidate,"rationale")))
@@ -327,18 +346,19 @@ pub async fn principles(
               }
             }}}
         }
-        @if !rules.is_empty(){label{(say("Tìm nguyên tắc","Search principles")) input type="search" data-search;}}
-        @for r in rules{@let id=r.get::<_,Uuid>("id");@let rule=text(&r,"rule");
-        article data-result{
-        div.bar{(lead(if text(&r,"trigger")==rule{""}else{text(&r,"trigger")},rule,text(&r,"rationale")))
+        @if !rules.is_empty(){(views::search(say("Tìm nguyên tắc","Search principles")))}
+        @let here=if org{format!("/today?space={}&",s.space)}else{"/today?".into()};
+        div.feed{@for r in rules{@let id=r.get::<_,Uuid>("id");@let rule=text(&r,"rule");
+        article.post.solo data-result{div{
+        (lead(if text(&r,"trigger")==rule{""}else{text(&r,"trigger")},rule,text(&r,"rationale")))
+        div.row.acts{
         @if let Some(p)=records.iter().find(|p|p.id==id){
-            @if p.used>0{a.state href=(format!("{}used={id}",if org{format!("/today?space={}&",s.space)}else{"/today?".into()})){(p.record())}}@else{span.state{(p.record())}}
-        }@else if text(&r,"lifecycle_state")=="retired"{span.state{(say("Đã ngừng áp dụng","Retired"))}}}
-        @if records.iter().any(|p|p.id==id){div.row{
-            a href=(format!("{}principle={id}",if org{format!("/today?space={}&",s.space)}else{"/today?".into()})){(say("Áp dụng","Apply"))}
+            a href=(format!("{here}principle={id}")){(say("Áp dụng","Apply"))}
             @if !org{a href=(format!("/practice?principle={id}")){(say("Luyện tập","Practice"))}}
-        }}
-        @if s.manager||history.iter().any(|v|v.get::<_,Uuid>(0)==id){details{summary{(if s.manager{say("Chỉnh sửa và xem lịch sử","Edit and view history")}else{say("Xem lịch sử","View history")})}
+            @if p.used>0{a.end href=(format!("{here}used={id}")){(p.record())}}@else{span.muted.end{(p.record())}}
+        }@else if text(&r,"lifecycle_state")=="retired"{span.muted.end{(say("Đã ngừng áp dụng","Retired"))}}
+        }
+        @if s.manager||history.iter().any(|v|v.get::<_,Uuid>(0)==id){@let label=if s.manager{say("Chỉnh sửa và xem lịch sử","Edit and view history")}else{say("Xem lịch sử","View history")};details.options{summary title=(label) aria-label=(label){"⋯"}
         @if s.manager{form method="post" action=(SAVE){(hidden("action","revise"))(s.hidden())(version(&r))
         label{(say("Nguyên tắc","Principle")) input name="title" maxlength="1500" required value=(rule);}
         label{(say("Giải thích","Explanation")) textarea name="body" maxlength="3000"{"\n"(text(&r,"rationale"))}}
@@ -348,7 +368,7 @@ pub async fn principles(
         @if !orgs.is_empty(){p{(say("Chia sẻ một bản sao với tổ chức: ","Share a copy with an organization: "))@for (space,name,_) in &orgs{a href=(format!("/principles?space={space}&share={id}")){(name)}" "}}}
         @for v in &history{@if v.get::<_,Uuid>(0)==id{blockquote{(text(v,"previous_rule"))"\n"(text(v,"previous_rationale"))"\n"(text(v,"reason"))}}}
         }}
-        }}
+        }}}}
         @if !decisions.is_empty(){details{summary{(say("Quyết định ghi trước đây","Earlier decisions"))}
         @for r in decisions{article{p{(text(&r,"situation"))}(line(say("Dựa trên","Based on"),text(&r,"principle_rule")))(line(say("Kỳ vọng","Expected"),text(&r,"expected")))
         @if text(&r,"outcome").is_empty(){form method="post" action=(SAVE){(hidden("action","review"))(record(&r))(field("body",say("Kết quả thực tế","Actual outcome")))

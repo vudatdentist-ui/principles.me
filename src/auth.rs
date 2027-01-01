@@ -264,7 +264,7 @@ pub async fn home(
         _ => ("signin", say("Đăng nhập", "Sign in")),
     };
     Ok(views::shell("",html!{
- main.login { a.logo href="/" {"Principles"} h1{(title)}
+ main.login { (views::logo("/")) h1{(title)}
  form method="post" action=(format!("/api/auth/{action}")){
  @if action=="verify"||action=="reset"{(hidden("token",&q.token))} @else{label{"Email" input type="email" autocomplete="email" name="email" required;}}
  @if matches!(action,"signin"|"signup"|"reset"){label{(say("Mật khẩu","Password")) input type="password" name="password" required autocomplete=(if action=="signin"{"current-password"}else{"new-password"}) minlength=(if action=="signin"{1}else{12});}}
@@ -716,7 +716,7 @@ pub async fn account(State(a): State<App>, h: HeaderMap) -> Result<Html<String>>
         button name="action" value="export"{(say("Tải dữ liệu cá nhân","Download personal data"))}
         details {summary{(say("Xóa tài khoản","Delete account"))} p{(say("Dữ liệu cá nhân sẽ mất vĩnh viễn. Các bản ghi chung sẽ được giữ lại dưới danh tính ẩn.","Your private data will be erased. Shared records retain an anonymous identity."))}
         label{(say("Nhập DELETE để xác nhận","Type DELETE to confirm")) input name="confirm";} button.danger name="action" value="delete"{(say("Xóa vĩnh viễn","Delete permanently"))}}}
-        form method="post" action="/api/auth/signout"{(button(say("Đăng xuất","Sign out")))}
+        form method="post" action="/api/auth/signout"{button.secondary{(say("Đăng xuất","Sign out"))}}
         },
     ))
 }
